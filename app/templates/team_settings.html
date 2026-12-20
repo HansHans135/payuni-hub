@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% block title %}設定 · {{ team.name }}{% endblock %}
+{% block crumb %}<a href="/">團隊</a><span class="sep">/</span><a href="/teams/{{ team.id }}">{{ team.name }}</a><span class="sep">/</span><b>設定</b>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>團隊設定</h1><p>付款方式、手續費、通知與成員</p></div></div>
+<form method="post" action="/teams/{{ team.id }}/settings">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="panel">
+  <div class="panel-head"><h2>一般</h2></div>
+  <div class="panel-body grid g2">
+    <div class="field"><label>團隊名稱</label><input type="text" name="name" value="{{ team.name }}" maxlength="60" required>
+      <div class="hint">統一金流商品名稱：<code>{{ team.name }}-商品名稱</code></div></div>
+    <div class="field"><label>預設 Discord Webhook</label><input type="url" name="webhook_url" value="{{ team.webhook_url }}" placeholder="https://discord.com/api/webhooks/...">
+      <div class="hint">帳單建立、取號、付款成功時通知</div></div>
+  </div>
+</div>
+<div class="panel">
+  <div class="panel-head"><div><h2>付款方式與手續費</h2><p>手續費會加在付款人應付金額上。依法規信用卡類不得加收，固定為 0。須先在統一金流商店開通對應支付工具。</p></div></div>
+  <div class="method-row muted" style="font-size:12px;padding-top:8px;padding-bottom:8px"><span></span><span>付款方式</span><span>手續費類型</span><span>數值</span></div>
+  {% for key, (label, _p, is_card) in methods.items() %}
+  {% set c = conf.get(key, {}) %}
+  <div class="method-row">
+    <input type="checkbox" name="m_{{ key }}" {{ 'checked' if c.enabled }} id="m_{{ key }}">
+    <label for="m_{{ key }}" class="check">{{ label }}{% if key == 'credit_inst' %}<input type="text" name="inst_periods" value="{{ team.inst_periods }}" style="width:110px;height:26px;margin-left:8px;padding:2px 8px" title="分期期數">{% endif %}</label>
+    {% if is_card %}
+      <span class="lock">信用卡不可加收</span><span class="lock">—</span>
+    {% else %}
+      <select name="t_{{ key }}"><option value="fixed" {{ 'selected' if c.fee_type != 'percent' }}>+N 元</option><option value="percent" {{ 'selected' if c.fee_type == 'percent' }}>+N %</option></select>
+      <input type="number" name="v_{{ key }}" value="{{ '%g'|format(c.fee_value or 0) }}" min="0" step="0.01">
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+<div style="margin:16px 0 28px" class="inline"><button class="btn primary">儲存設定</button></div>
+</form>
+<form method="post" action="/teams/{{ team.id }}/webhook-test" style="margin:-16px 0 28px"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">傳送 Webhook 測試訊息</button></form>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>成員</h2><p>用 Discord ID 加入成員，對方首次登入後會自動補齊名稱與頭像</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>成員</th><th>Discord ID</th><th>角色</th><th></th></tr></thead>
+    <tbody>
+    {% for m in members %}
+      <tr>
+        <td><div class="inline"><img class="avatar" src="{{ m.user.avatar_url }}" alt=""><span class="{{ '' if m.user.registered else 'muted' }}">{{ m.user.username if m.user.registered else '尚未登入' }}</span></div></td>
+        <td class="mono dim">{{ m.user.discord_id }}</td>
+        <td><span class="pill {{ 'accent' if m.role == 'owner' else 'plain' }}">{{ '擁有者' if m.role == 'owner' else '成員' }}</span></td>
+        <td class="num"><div class="inline" style="justify-content:flex-end">
+          <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle_role"><button class="btn sm ghost">{{ '設為成員' if m.role == 'owner' else '設為擁有者' }}</button></form>
+          <form method="post" action="/teams/{{ team.id }}/members/{{ m.id }}" onsubmit="return confirm('移除此成員？')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove"><button class="btn sm ghost danger">移除</button></form>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <form class="panel-body inline" method="post" action="/teams/{{ team.id }}/members" style="border-top:1px solid var(--line)">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="text" name="discord_id" placeholder="Discord ID，例如 123456789012345678" inputmode="numeric" pattern="\d{15,21}" required style="max-width:320px" class="mono">
+    <select name="role" style="width:110px"><option value="member">成員</option><option value="owner">擁有者</option></select>
+    <button class="btn primary">加入</button>
+  </form>
+</div>
+{% endblock %}

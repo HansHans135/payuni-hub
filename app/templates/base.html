@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>{% include "_head.html" %}<title>{% block title %}{% endblock %} · {{ site_name }}</title></head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="/"><span class="mark">P</span>{{ site_name }}</a>
+    <a class="nav {{ 'on' if nav == 'home' }}" href="/"><span class="dot"></span>總覽</a>
+    {% if teams %}<div class="side-label">團隊</div>{% endif %}
+    {% for t, r in teams %}
+      <a class="nav {{ 'on' if nav == 'team' ~ t.id }}" href="/teams/{{ t.id }}"><span class="dot"></span>{{ t.name }}</a>
+    {% endfor %}
+    {% if user.is_admin %}
+      <div class="side-label">系統</div>
+      <a class="nav {{ 'on' if nav == 'admin' }}" href="/admin"><span class="dot"></span>總管理</a>
+    {% endif %}
+    <div class="side-foot">
+      <img class="avatar" src="{{ user.avatar_url }}" alt="">
+      <span class="who">{{ user.username }}</span>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn ghost sm" title="登出">登出</button></form>
+    </div>
+  </aside>
+  <main class="main">
+    <div class="topbar"><div class="crumb">{% block crumb %}{% endblock %}</div><div class="grow"></div>{% block actions %}{% endblock %}</div>
+    <div class="content">{% include "_flash.html" %}{% block content %}{% endblock %}</div>
+  </main>
+</div>
+<script>
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
+  const el = document.getElementById(b.dataset.copy); navigator.clipboard.writeText(el.value || el.textContent);
+  const t = b.textContent; b.textContent = '已複製'; setTimeout(() => b.textContent = t, 1200);
+}));
+document.querySelectorAll('tr[data-href]').forEach(r => r.addEventListener('click', e => {
+  if (!e.target.closest('a,button,input')) location.href = r.dataset.href; }));
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea,select')) return;
+  const k = document.querySelector(`[data-key="${e.key}"]`); if (k) { e.preventDefault(); k.focus(); k.click && k.tagName==='A' && k.click(); }
+});
+</script>
+</body></html>

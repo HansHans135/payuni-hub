@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block title %}總覽{% endblock %}
+{% block crumb %}<b>總覽</b>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>團隊</h1><p>選擇團隊以建立帳單與查看紀錄</p></div></div>
+{% if teams %}
+<div class="grid g3">
+{% for t, role in teams %}
+  <a class="panel team-card" href="/teams/{{ t.id }}">
+    <div class="row"><h2>{{ t.name }}</h2><span class="pill plain">{{ '擁有者' if role == 'owner' else '成員' }}</span></div>
+    <div class="meta"><span>已收 <b>NT${{ stats[t.id].paid_sum|money }}</b></span><span>已付 <b>{{ stats[t.id].paid_count }}</b></span><span>待付 <b>{{ stats[t.id].open }}</b></span></div>
+  </a>
+{% endfor %}
+</div>
+{% else %}
+<div class="panel"><div class="empty">你還沒有加入任何團隊。請團隊擁有者用你的 Discord ID <code>{{ user.discord_id }}</code> 加入你。</div></div>
+{% endif %}
+{% if can_create %}
+<div class="panel" style="margin-top:24px">
+  <div class="panel-head"><div><h2>建立團隊</h2><p>團隊名稱會出現在統一金流的商品名稱：<code>團隊名稱-商品名稱</code></p></div></div>
+  <form class="panel-body inline" method="post" action="/teams">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="text" name="name" placeholder="團隊名稱" maxlength="60" required style="max-width:320px">
+    <button class="btn primary">建立</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "solo.html" %}{% block title %}前往付款{% endblock %}
+{% block content %}
+<div class="panel"><div class="panel-body" style="text-align:center;padding:32px">
+  <h2>正在前往統一金流…</h2>
+  <p class="dim">若未自動跳轉，請點擊下方按鈕</p>
+  <form id="upp" method="post" action="{{ action }}">
+    {% for k, v in form.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <button class="btn primary">前往付款</button>
+  </form>
+</div></div>
+<script>document.getElementById('upp').submit();</script>
+{% endblock %}

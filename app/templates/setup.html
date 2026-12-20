@@ -1,0 +1,20 @@
+{% extends "solo.html" %}{% block title %}初始設定{% endblock %}{% block wide %}wide{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="panel-head"><div><h2>初始設定</h2><p>只需設定一次，之後所有設定都在後台修改</p></div><span class="pill accent">Step 1 / 2</span></div>
+  <form class="panel-body" method="post" action="/setup">
+    <div class="field"><label>Setup Token</label><input type="text" name="setup_token" required autocomplete="off" placeholder="伺服器啟動日誌中的 Setup Token">
+      <div class="hint">防止他人搶先設定，Token 印在伺服器啟動的 console 中</div></div>
+    <div class="field"><label>站台名稱</label><input type="text" name="site_name" value="{{ s.site_name }}"></div>
+    <div class="field"><label>對外網址 Base URL</label><input type="url" name="base_url" value="{{ guess_base }}" required>
+      <div class="hint">統一金流 NotifyURL 僅支援 80 / 443 port，正式環境請使用 HTTPS 網域</div></div>
+    <div class="grid g2">
+      <div class="field"><label>Discord Client ID</label><input type="text" name="discord_client_id" value="{{ s.discord_client_id }}" required></div>
+      <div class="field"><label>Discord Client Secret</label><input type="password" name="discord_client_secret" required></div>
+    </div>
+    <div class="field"><label>Redirect URI（請加到 Discord Developer Portal → OAuth2）</label>
+      <div class="copy"><input id="ru" type="text" value="{{ redirect_uri }}" readonly><button type="button" class="btn sm" data-copy="ru">複製</button></div></div>
+    <button class="btn primary block lg">儲存並前往登入</button>
+  </form>
+</div>
+{% endblock %}

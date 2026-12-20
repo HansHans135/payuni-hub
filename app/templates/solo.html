@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>{% include "_head.html" %}<title>{% block title %}{% endblock %} · {{ site_name }}</title></head>
+<body><div class="solo"><div class="solo-card {% block wide %}{% endblock %}">
+  <div class="brand"><span class="mark">P</span>{{ site_name }}</div>
+  {% include "_flash.html" %}
+  {% block content %}{% endblock %}
+</div></div>
+<script>
+document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => {
+  const el = document.getElementById(b.dataset.copy); navigator.clipboard.writeText(el.value || el.textContent);
+  const t = b.textContent; b.textContent = '已複製'; setTimeout(() => b.textContent = t, 1200);
+}));
+</script>
+</body></html>

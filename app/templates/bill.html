@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block title %}{{ bill.product_name }}{% endblock %}
+{% block crumb %}<a href="/">團隊</a><span class="sep">/</span><a href="/teams/{{ team.id }}">{{ team.name }}</a><span class="sep">/</span><b>{{ bill.product_name }}</b>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ bill.product_name }}</h1><p>NT${{ bill.amount|money }} · <span class="pill {{ bill.status }}">{{ STATUS_LABEL[bill.status] }}</span></p></div>
+  <div class="inline">
+    <form method="post" action="/teams/{{ team.id }}/bills/{{ bill.id }}/sync"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">向統一金流查詢</button></form>
+    {% if bill.status not in ('paid', 'cancelled') %}
+    <form method="post" action="/teams/{{ team.id }}/bills/{{ bill.id }}/cancel" onsubmit="return confirm('確定取消此帳單？')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger">取消帳單</button></form>
+    {% endif %}
+  </div>
+</div>
+<div class="panel">
+  <div class="panel-head"><div><h2>付款連結</h2><p>付款人不需登入即可付款與查看狀態</p></div><a class="btn sm" href="{{ url }}" target="_blank">開啟</a></div>
+  <div class="panel-body"><div class="copy"><input id="link" type="text" value="{{ url }}" readonly><button type="button" class="btn sm" data-copy="link">複製</button></div></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><h2>資訊</h2></div>
+  <div class="panel-body"><dl class="kv">
+    <dt>統一金流商品名</dt><dd><code>{{ team.name }}-{{ bill.product_name }}</code></dd>
+    <dt>建立者</dt><dd>{{ bill.creator.display_name if bill.creator else '—' }}</dd>
+    <dt>建立時間</dt><dd class="mono">{{ bill.created_at|dt }}</dd>
+    {% if bill.paid_at %}<dt>付款時間</dt><dd class="mono">{{ bill.paid_at|dt }}</dd>{% endif %}
+    <dt>Webhook</dt><dd class="dim">{{ '個別設定' if bill.webhook_url else ('團隊預設' if team.webhook_url else '未設定') }}</dd>
+    {% if bill.note %}<dt>備註</dt><dd>{{ bill.note }}</dd>{% endif %}
+  </dl></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><div><h2>交易紀錄</h2><p>付款人每次前往付款都會產生一筆統一金流訂單</p></div></div>
+  {% if bill.payments %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>訂單編號</th><th>付款方式</th><th class="num">手續費</th><th class="num">實付</th><th>狀態</th><th>UNi 序號</th><th>時間</th></tr></thead>
+    <tbody>
+    {% for p in bill.payments %}
+      <tr><td class="mono">{{ p.mer_trade_no }}</td><td>{{ METHODS[p.method][0] if p.method in METHODS else p.method }}</td>
+        <td class="num">{{ p.fee|money }}</td><td class="num">NT${{ p.total|money }}</td>
+        <td><span class="pill {{ p.status }}">{{ STATUS_LABEL.get(p.status, p.status) }}</span>{% if p.message %} <span class="muted">{{ p.message }}</span>{% endif %}</td>
+        <td class="mono dim">{{ p.trade_no or '—' }}</td><td class="mono muted">{{ p.updated_at|dt }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">尚無交易</div>{% endif %}
+</div>
+{% endblock %}

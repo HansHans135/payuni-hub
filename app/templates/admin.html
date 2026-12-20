@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% block title %}總管理{% endblock %}
+{% block crumb %}<b>總管理</b>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>總管理</h1><p>所有系統設定都存在資料庫，修改後立即生效</p></div>
+  <span class="pill {{ 'paid' if payuni_ready else 'failed' }}">統一金流 {{ '已設定' if payuni_ready else '未設定' }}</span></div>
+<form method="post" action="/admin/settings">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid g2">
+  <div class="panel">
+    <div class="panel-head"><div><h2>統一金流 PAYUNi</h2><p>PAYUNi 後台 → 商店 → 串接資訊</p></div></div>
+    <div class="panel-body">
+      <div class="field"><label>商店代號 MerID</label><input type="text" name="payuni_mer_id" value="{{ s.payuni_mer_id }}" class="mono"></div>
+      <div class="field"><label>Hash Key（32 字元）</label><input type="password" name="payuni_hash_key" placeholder="{{ '已設定，留空不變更' if secret_set.payuni_hash_key else '' }}" autocomplete="off"></div>
+      <div class="field"><label>Hash IV（16 字元）</label><input type="password" name="payuni_hash_iv" placeholder="{{ '已設定，留空不變更' if secret_set.payuni_hash_iv else '' }}" autocomplete="off"></div>
+      <div class="field"><label class="check"><input type="checkbox" name="payuni_sandbox" {{ 'checked' if s.payuni_sandbox == '1' }}> 使用測試區 (sandbox)</label></div>
+      <div class="field"><label>背景通知網址 NotifyURL（自動帶入，僅支援 80/443）</label>
+        <div class="copy"><input id="nu" type="text" value="{{ notify }}" readonly><button type="button" class="btn sm" data-copy="nu">複製</button></div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><div><h2>站台與 Discord OAuth</h2><p>Discord Developer Portal → OAuth2</p></div></div>
+    <div class="panel-body">
+      <div class="field"><label>站台名稱</label><input type="text" name="site_name" value="{{ s.site_name }}"></div>
+      <div class="field"><label>對外網址 Base URL</label><input type="url" name="base_url" value="{{ s.base_url }}" required></div>
+      <div class="field"><label>Discord Client ID</label><input type="text" name="discord_client_id" value="{{ s.discord_client_id }}" class="mono"></div>
+      <div class="field"><label>Discord Client Secret</label><input type="password" name="discord_client_secret" placeholder="{{ '已設定，留空不變更' if secret_set.discord_client_secret else '' }}" autocomplete="off"></div>
+      <div class="field"><label>Redirect URI</label>
+        <div class="copy"><input id="cb" type="text" value="{{ callback }}" readonly><button type="button" class="btn sm" data-copy="cb">複製</button></div></div>
+      <div class="field"><label class="check"><input type="checkbox" name="allow_user_create_team" {{ 'checked' if s.allow_user_create_team == '1' }}> 允許一般使用者自行建立團隊</label></div>
+    </div>
+  </div>
+</div>
+<div style="margin:16px 0 28px"><button class="btn primary">儲存設定</button></div>
+</form>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>使用者</h2><p>透過 Discord ID 預先加入、尚未登入的使用者會標示為未登入</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>使用者</th><th>Discord ID</th><th>權限</th><th>最後登入</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><div class="inline"><img class="avatar" src="{{ u.avatar_url }}" alt=""><span class="{{ '' if u.registered else 'muted' }}">{{ u.username if u.registered else '尚未登入' }}</span></div></td>
+        <td class="mono dim">{{ u.discord_id }}</td>
+        <td>{% if u.is_admin %}<span class="pill accent">總管理員</span>{% else %}<span class="pill plain">使用者</span>{% endif %}</td>
+        <td class="mono muted">{{ u.last_login_at|dt or '—' }}</td>
+        <td class="num">{% if u.id != user.id %}<div class="inline" style="justify-content:flex-end">
+          <form method="post" action="/admin/users/{{ u.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle_admin"><button class="btn sm ghost">{{ '移除管理員' if u.is_admin else '設為管理員' }}</button></form>
+          <form method="post" action="/admin/users/{{ u.id }}" onsubmit="return confirm('刪除此使用者？')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><button class="btn sm ghost danger">刪除</button></form>
+        </div>{% else %}<span class="muted">你</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>所有團隊</h2><p>總管理員可進入任何團隊</p></div></div>
+  {% if all_teams %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>團隊</th><th class="num">成員</th><th class="num">帳單</th><th></th></tr></thead>
+    <tbody>
+    {% for t in all_teams %}
+      <tr><td><a href="/teams/{{ t.id }}">{{ t.name }}</a></td><td class="num">{{ t.members|length }}</td><td class="num">{{ counts.get(t.id, 0) }}</td>
+        <td class="num"><form class="inline" style="justify-content:flex-end" method="post" action="/admin/teams/{{ t.id }}/delete" onsubmit="return confirm('刪除團隊會一併刪除所有帳單，確定？')">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="text" name="confirm" placeholder="輸入團隊名稱確認" style="width:160px;height:26px;padding:2px 8px"><button class="btn sm ghost danger">刪除</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">尚無團隊，到 <a href="/" style="color:#C7CBF5">總覽</a> 建立</div>{% endif %}
+</div>
+{% endblock %}

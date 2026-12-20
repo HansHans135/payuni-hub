@@ -1,0 +1,56 @@
+{% extends "solo.html" %}{% block title %}{{ bill.product_name }}{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="invoice-head">
+    <div class="inline" style="justify-content:space-between"><span class="team">{{ bill.team.name }}</span>
+      <span class="pill {{ bill.status }}">{{ STATUS_LABEL[bill.status] }}</span></div>
+    <h1>{{ bill.product_name }}</h1>
+    <div class="amount"><small>NT$</small>{{ bill.amount|money }}</div>
+    {% if bill.note %}<p class="dim" style="margin:12px 0 0;white-space:pre-wrap">{{ bill.note }}</p>{% endif %}
+  </div>
+
+  <div class="panel-body">
+  {% if bill.status == 'paid' %}
+    <h2>付款完成</h2>
+    <dl class="kv" style="margin-top:14px">
+      {% if paid %}<dt>付款方式</dt><dd>{{ METHODS[paid.method][0] if paid.method in METHODS else '' }}</dd>
+      <dt>實付金額</dt><dd>NT${{ paid.total|money }}</dd>
+      <dt>訂單編號</dt><dd class="mono">{{ paid.mer_trade_no }}</dd>{% endif %}
+      <dt>付款時間</dt><dd class="mono">{{ bill.paid_at|dt }}</dd>
+    </dl>
+  {% elif bill.status == 'cancelled' %}
+    <p class="dim" style="margin:0">此帳單已取消，如有疑問請聯絡 {{ bill.team.name }}。</p>
+  {% else %}
+    {% if active %}
+      <h2>{{ METHODS[active.method][0] if active.method in METHODS else '' }} 繳費資訊</h2>
+      <div class="paycode">{% if active.bank_type %}<span class="muted" style="font-size:13px">銀行 {{ active.bank_type }}</span><br>{% endif %}<span id="pn">{{ active.pay_no or '—' }}</span></div>
+      <dl class="kv"><dt>應繳金額</dt><dd>NT${{ active.total|money }}</dd>{% if active.expire_date %}<dt>繳費期限</dt><dd class="mono">{{ active.expire_date }}</dd>{% endif %}</dl>
+      <div class="inline" style="margin:14px 0 22px"><button type="button" class="btn sm" data-copy="pn">複製代碼</button>
+        <form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">重新整理狀態</button></form></div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款</div>
+    {% endif %}
+    {% if not ready or not options %}
+      <p class="dim" style="margin:0">目前無可用的付款方式，請聯絡 {{ bill.team.name }}。</p>
+    {% else %}
+    <form method="post" action="/pay/{{ bill.token }}/checkout" id="f">
+      <label>付款方式</label>
+      {% for o in options %}
+      <label class="opt"><input type="radio" name="method" value="{{ o.key }}" data-total="{{ o.total }}" {{ 'checked' if loop.first }} required>
+        <span>{{ o.label }}<br><span class="fee">{{ o.fee_text }}</span></span><span class="tot">NT${{ o.total|money }}</span></label>
+      {% endfor %}
+      <div class="field" style="margin-top:14px"><label>Email（選填，用於收取付款通知）</label><input type="email" name="email" placeholder="you@example.com"></div>
+      <div class="total-line"><span>應付金額</span><b id="tot">NT${{ options[0].total|money }}</b></div>
+      <button class="btn primary block lg" style="margin-top:14px">前往統一金流付款</button>
+    </form>
+    {% if bill.payments %}<form method="post" action="/pay/{{ bill.token }}/refresh" style="margin-top:10px"><button class="btn ghost block sm">已付款？重新查詢狀態</button></form>{% endif %}
+    {% endif %}
+  {% endif %}
+  </div>
+</div>
+<p class="foot-note">金流服務由 統一金流 PAYUNi 提供{% if sandbox %} · <span style="color:var(--warn)">測試模式</span>{% endif %}</p>
+<script>
+document.querySelectorAll('input[name=method]').forEach(r => r.addEventListener('change', () => {
+  document.getElementById('tot').textContent = 'NT$' + Number(r.dataset.total).toLocaleString();
+}));
+</script>
+{% endblock %}

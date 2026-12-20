@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% block title %}{{ team.name }}{% endblock %}
+{% block crumb %}<a href="/">團隊</a><span class="sep">/</span><b>{{ team.name }}</b>{% endblock %}
+{% block actions %}{% if role == 'owner' %}<a class="btn sm" href="/teams/{{ team.id }}/settings">團隊設定</a>{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>帳單</h1><p>{{ team.name }} 的所有帳單紀錄</p></div>
+  <div class="dim">已收款 <b style="color:var(--text)">NT${{ paid_sum|money }}</b></div></div>
+<div class="split">
+  <div class="panel">
+    <div class="panel-head">
+      <div class="filters">
+        {% for k, l in [('', '全部'), ('unpaid', '未付款'), ('issued', '待繳費'), ('paid', '已付款'), ('cancelled', '已取消')] %}
+          <a class="{{ 'on' if status == k }}" href="?status={{ k }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ l }}</a>
+        {% endfor %}
+      </div>
+      <form method="get" class="inline"><input type="hidden" name="status" value="{{ status }}">
+        <input type="text" name="q" value="{{ q }}" placeholder="搜尋商品" style="width:180px;height:28px;padding:4px 8px"></form>
+    </div>
+    {% if bills %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>商品</th><th class="num">金額</th><th>狀態</th><th>建立者</th><th>建立時間</th></tr></thead>
+      <tbody>
+      {% for b in bills %}
+        <tr class="link" data-href="/teams/{{ team.id }}/bills/{{ b.id }}">
+          <td>{{ b.product_name }}</td>
+          <td class="num">NT${{ b.amount|money }}</td>
+          <td><span class="pill {{ b.status }}">{{ STATUS_LABEL[b.status] }}</span></td>
+          <td class="dim">{{ b.creator.display_name if b.creator else '—' }}</td>
+          <td class="muted mono">{{ b.created_at|dt }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<div class="empty">沒有帳單</div>{% endif %}
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div><h2>建立帳單</h2><p>產生免登入的付款連結</p></div><span class="kbd">C</span></div>
+    <form class="panel-body" method="post" action="/teams/{{ team.id }}/bills">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if not has_methods %}<div class="flash err">尚未啟用任何付款方式，請先到團隊設定啟用</div>{% endif %}
+      <div class="field"><label>商品名稱</label><input type="text" name="product_name" maxlength="200" required data-key="c" placeholder="例：年度會員費"></div>
+      <div class="field"><label>價格 (NT$)</label><input type="number" name="amount" min="1" max="2000000" required placeholder="1000"></div>
+      <div class="field"><label>備註（付款頁可見，選填）</label><textarea name="note" maxlength="1000"></textarea></div>
+      <div class="field"><label>Discord Webhook（選填）</label><input type="url" name="webhook_url" placeholder="留空使用團隊預設">
+        <div class="hint">付款成功時通知此頻道</div></div>
+      <div class="hint" style="margin-bottom:14px">統一金流商品名稱：<code>{{ team.name }}-商品名稱</code></div>
+      <button class="btn primary block">建立並取得連結</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

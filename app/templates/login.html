@@ -1,0 +1,11 @@
+{% extends "solo.html" %}{% block title %}登入{% endblock %}
+{% block content %}
+<div class="panel">
+  <div class="panel-body" style="padding:28px">
+    <h1>登入</h1>
+    <p class="dim" style="margin:6px 0 22px">{% if first_run %}第一位登入的帳號將成為總管理員。{% else %}使用 Discord 帳號登入以管理團隊帳單。{% endif %}</p>
+    <a class="btn lg block discord-btn" href="/auth/discord">使用 Discord 登入</a>
+  </div>
+</div>
+<p class="foot-note">付款人不需登入，直接開啟帳單連結即可付款</p>
+{% endblock %}
