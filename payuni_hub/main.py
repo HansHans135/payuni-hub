@@ -173,7 +173,7 @@ def auth_callback(request: Request, code: str = "", state: str = "", db: Session
           request=request, actor=user)
 
     resp = RedirectResponse("/admin?msg=歡迎，你是總管理員。請先設定統一金流金鑰" if first else "/", status_code=303)
-    write_session(resp, db, {"uid": user.id, "csrf": secrets.token_urlsafe(16)})
+    write_session(resp, db, {"uid": user.id, "did": user.discord_id, "csrf": secrets.token_urlsafe(16)})
     return resp
 
 

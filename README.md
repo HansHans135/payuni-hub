@@ -5,7 +5,7 @@ FastAPI + SQLAlchemy + Jinja2。串接 [統一金流 PAYUNi 整合式支付頁 U
 ## 功能
 - **只有 Discord OAuth 登入**；第一位登入者成為總管理員
 - **所有設定都在 WebUI**（存資料庫）：PAYUNi MerID / Hash Key / Hash IV / 測試區、Discord OAuth、對外網址
-- 環境變數只有 `HOST`、`PORT`、`DATABASE_URL`
+- 環境變數只有 `HOST`、`PORT`、`DATABASE_URL`、`FORWARDED_ALLOW_IPS`
 - 團隊 → 成員（擁有者 / 成員）。**以 Discord ID 加入成員**，對方首次登入後自動補齊名稱與頭像
 - 成員建立帳單（商品名稱 + 價格）→ 產生免登入付款連結，付款人可付款與查看狀態
 - 統一金流的商品名稱為 `{團隊名稱}-{商品名稱}`
@@ -45,4 +45,5 @@ python3 app.py
 
 ## 部署注意
 - 放在 HTTPS 反向代理後（NotifyURL 需 80/443）
+- 反向代理不在本機時，把它的 IP 設到 `FORWARDED_ALLOW_IPS`（預設 `127.0.0.1`），否則稽核紀錄的 IP 會是代理的 IP；切勿設為 `*`，任何人都能偽造 IP
 - 若對外網址為 https，登入 cookie 會自動加上 `Secure`

@@ -1,7 +1,7 @@
 """啟動：python3 app.py
 
 設定讀取順序：系統環境變數 > .env 檔 > 預設值
-只需要 HOST / PORT / DATABASE_URL，其餘設定都在 WebUI。
+只需要 HOST / PORT / DATABASE_URL（反向代理不在本機時另設 FORWARDED_ALLOW_IPS），其餘設定都在 WebUI。
 """
 import os
 from pathlib import Path
@@ -33,4 +33,6 @@ from payuni_hub.main import app  # noqa: E402
 
 if __name__ == "__main__":
     uvicorn.run(app, host=os.getenv("HOST", "0.0.0.0"), port=int(os.getenv("PORT", "8000")),
-                proxy_headers=True, forwarded_allow_ips="*")
+                proxy_headers=True,
+                # 只信任反向代理送來的 X-Forwarded-*，否則任何人都能偽造稽核紀錄的 IP
+                forwarded_allow_ips=os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1"))

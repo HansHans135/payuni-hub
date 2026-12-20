@@ -35,7 +35,7 @@
         <dt>應繳金額</dt><dd>NT${{ active.total|money }}</dd>{% if active.expire_date %}<dt>繳費期限</dt><dd class="mono">{{ active.expire_date }}</dd>{% endif %}</dl>
       <div class="inline" style="margin:14px 0 22px"><button type="button" class="btn sm" data-copy="pn">複製代碼</button>
         <form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">重新整理狀態</button></form></div>
-      <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款</div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款（改用其他方式後請勿再繳上方代碼，以免重複付款）</div>
     {% elif expired %}
       <div class="flash err">先前取得的{{ METHODS[expired.method][0] }}代碼已於 {{ expired.expire_date }} 逾期失效，請重新選擇付款方式</div>
     {% endif %}

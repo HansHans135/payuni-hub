@@ -95,11 +95,16 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
     apply_pay_code(pay, data)
     pay.raw = {**(pay.raw or {}), source: data}
 
-    # 金額檢查：回傳金額必須等於應付金額才算付款
-    if new_status == "paid" and data.get("TradeAmt") and int(data["TradeAmt"]) != pay.total:
-        log.error("amount mismatch %s: expect %s got %s", mtn, pay.total, data["TradeAmt"])
-        pay.status = "mismatch"
-        new_status = "mismatch"
+    # 金額檢查：回傳金額必須等於應付金額才算付款；缺少或無法解析的金額一律視為不符
+    if new_status == "paid" and prev_status != "paid":
+        try:
+            got = int(str(data.get("TradeAmt", "")).strip())
+        except ValueError:
+            got = None
+        if got != pay.total:
+            log.error("amount mismatch %s: expect %s got %r", mtn, pay.total, data.get("TradeAmt"))
+            pay.status = "mismatch"
+            new_status = "mismatch"
 
     bill = pay.bill
     if new_status != prev_status and new_status in ("issued", "paid", "failed", "mismatch", "cancelled", "expired"):
@@ -117,15 +122,32 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
         audit(db, action, f"「{bill.product_name}」{detail}", actor_label=f"統一金流 ({source})", team=bill.team,
               meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "trade_no": pay.trade_no}, commit=False)
     just_paid = False
+    anomaly = ""
+    if new_status == "paid" and prev_status != "paid":
+        # 帳單已被其它交易付清 → 重複付款；帳單已取消 → 取消後仍收到款項（已取號的代碼無法撤回）
+        if bill.status == "paid":
+            anomaly = "duplicate"
+        elif bill.status == "cancelled":
+            anomaly = "after_cancel"
+    if anomaly:
+        from .audit import audit
+        msg = {"duplicate": "帳單已由其它交易付清，此筆為重複付款",
+               "after_cancel": "帳單已取消，仍收到此筆付款"}[anomaly]
+        audit(db, "payment_anomaly", f"「{bill.product_name}」{msg}（{pay.mer_trade_no}，NT${pay.total:,}），請確認是否退款",
+              actor_label=f"統一金流 ({source})", team=bill.team,
+              meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "trade_no": pay.trade_no,
+                    "anomaly": anomaly}, commit=False)
     if new_status == "paid" and bill.status != "paid":
-        bill.status = "paid"
+        bill.status = "paid"  # 款項已實際入帳，取消的帳單也改為已付款，避免漏帳
         bill.paid_at = now()
         just_paid = True
     elif new_status == "issued" and bill.status == "unpaid":
         bill.status = "issued"
     db.commit()
 
-    if just_paid:
+    if anomaly:
+        notify_discord(db, bill, pay, anomaly)
+    elif just_paid:
         notify_discord(db, bill, pay, "paid")
     elif new_status == "issued" and prev_status != "issued":
         notify_discord(db, bill, pay, "issued")
@@ -195,7 +217,8 @@ def expire_stale(db: Session, bill: Bill) -> bool:
 
 
 # ── Discord Webhook ────────────────────────────────────────
-COLORS = {"paid": 0x22C55E, "issued": 0x5E6AD2, "created": 0x9CA3AF, "test": 0x5E6AD2}
+COLORS = {"paid": 0x22C55E, "issued": 0x5E6AD2, "created": 0x9CA3AF, "test": 0x5E6AD2,
+          "duplicate": 0xEF4444, "after_cancel": 0xEF4444}
 
 
 def bill_url(db: Session, bill: Bill) -> str:
@@ -207,7 +230,8 @@ def notify_discord(db: Session, bill: Bill, pay: Payment | None, event: str) -> 
     url = (bill.webhook_url or bill.team.webhook_url or "").strip()
     if not url:
         return
-    titles = {"paid": "帳單已付款", "issued": "已取號，等待繳費", "created": "新帳單已建立"}
+    titles = {"paid": "帳單已付款", "issued": "已取號，等待繳費", "created": "新帳單已建立",
+              "duplicate": "⚠️ 重複付款，請確認是否退款", "after_cancel": "⚠️ 已取消的帳單收到付款，請確認是否退款"}
     fields = [
         {"name": "團隊", "value": bill.team.name, "inline": True},
         {"name": "商品", "value": bill.product_name, "inline": True},

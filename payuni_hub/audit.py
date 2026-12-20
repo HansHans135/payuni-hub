@@ -38,6 +38,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "payment_paid": ("付款成功", "ok"),
     "payment_failed": ("付款失敗", "bad"),
     "payment_mismatch": ("金額不符", "bad"),
+    "payment_anomaly": ("付款異常", "bad"),
 }
 
 

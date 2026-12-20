@@ -69,8 +69,15 @@ def write_session(response, db: Session, data: dict) -> None:
 
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> User | None:
-    uid = read_session(request, db).get("uid")
-    return db.get(User, uid) if uid else None
+    sess = read_session(request, db)
+    uid = sess.get("uid")
+    if not uid:
+        return None
+    user = db.get(User, uid)
+    # session 同時綁定 discord_id：使用者被刪除後 id 可能被新使用者重用，舊 cookie 不得沿用
+    if not user or not sess.get("did") or not secrets.compare_digest(user.discord_id, str(sess["did"])):
+        return None
+    return user
 
 
 class LoginRequired(Exception):

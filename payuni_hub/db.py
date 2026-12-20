@@ -34,6 +34,7 @@ class Setting(Base):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = {"sqlite_autoincrement": True}  # 新資料庫不重用已刪除的 id
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     discord_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     username: Mapped[str] = mapped_column(String(100))
