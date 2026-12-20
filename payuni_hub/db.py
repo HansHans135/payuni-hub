@@ -124,7 +124,8 @@ class Payment(Base):
     trade_no: Mapped[str] = mapped_column(String(40), default="")
     payment_type: Mapped[str] = mapped_column(String(4), default="")
     pay_no: Mapped[str] = mapped_column(String(60), default="")       # ATM 帳號 / 超商代碼
-    bank_type: Mapped[str] = mapped_column(String(10), default="")
+    bank_type: Mapped[str] = mapped_column(String(10), default="")    # ATM 銀行代碼
+    store: Mapped[str] = mapped_column(String(30), default="")        # 超商代碼繳費通路，例 7-ELEVEN
     expire_date: Mapped[str] = mapped_column(String(30), default="")
     message: Mapped[str] = mapped_column(String(200), default="")
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -134,8 +135,50 @@ class Payment(Base):
     bill: Mapped[Bill] = relationship(back_populates="payments")
 
 
+class AuditLog(Base):
+    """平台紀錄。scope=system 給總管理員 (登入、系統設定、使用者)；scope=team 給團隊 (帳單、付款、成員、設定)。"""
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    scope: Mapped[str] = mapped_column(String(10), index=True)
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), nullable=True, index=True)
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    actor_label: Mapped[str] = mapped_column(String(120), default="")  # 當下的名稱快照，使用者刪除後仍可讀
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    message: Mapped[str] = mapped_column(Text, default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    team: Mapped["Team | None"] = relationship()
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    add_missing_columns()
+
+
+def add_missing_columns() -> None:
+    """簡易遷移：舊資料庫缺少的新欄位自動 ALTER TABLE ADD COLUMN (只加不刪)。"""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                ddl = f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}'
+                default = getattr(col.default, "arg", None)
+                if isinstance(default, bool):
+                    ddl += f" DEFAULT {int(default)}"
+                elif isinstance(default, (int, float)):
+                    ddl += f" DEFAULT {default}"
+                elif isinstance(default, str):
+                    ddl += " DEFAULT '" + default.replace("'", "''") + "'"
+                elif not col.nullable:
+                    ddl += " DEFAULT ''"
+                conn.execute(text(ddl))
 
 
 # ── 設定 (全部存 DB，WebUI 編輯) ─────────────────────────────

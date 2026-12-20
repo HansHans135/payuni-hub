@@ -8,11 +8,13 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import payuni, services
-from .db import Bill, Team, TeamMember, User, get_settings
+from .audit import audit
+from .db import AuditLog, Bill, Team, TeamMember, User, get_settings
 from .deps import check_csrf, get_db, get_team_for, render, require_user, valid_webhook
 
 router = APIRouter()
 DISCORD_ID_RE = re.compile(r"^\d{15,21}$")
+PER_PAGE = 50
 
 
 def back(url: str, msg: str = "", err: str = "") -> RedirectResponse:
@@ -62,6 +64,7 @@ def create_team(request: Request, db: Session = Depends(get_db), user: User = De
     db.flush()
     db.add(TeamMember(team_id=team.id, user_id=user.id, role="owner"))
     db.commit()
+    audit(db, "team_create", f"建立團隊「{name}」", request=request, actor=user, team=team)
     return back(f"/teams/{team.id}/settings", msg="團隊已建立，請設定付款方式")
 
 
@@ -70,6 +73,8 @@ def create_team(request: Request, db: Session = Depends(get_db), user: User = De
 def team_bills(request: Request, team_id: int, status: str = "", q: str = "", db: Session = Depends(get_db),
                user: User = Depends(require_user)):
     team, role = get_team_for(db, team_id, user)
+    for b in db.scalars(select(Bill).where(Bill.team_id == team.id, Bill.status == "issued")):
+        services.expire_stale(db, b)
     stmt = select(Bill).where(Bill.team_id == team.id)
     if status:
         stmt = stmt.where(Bill.status == status)
@@ -103,6 +108,8 @@ def create_bill(request: Request, team_id: int, db: Session = Depends(get_db), u
                 note=note.strip()[:1000], webhook_url=webhook_url.strip())
     db.add(bill)
     db.commit()
+    audit(db, "bill_create", f"建立帳單「{product_name}」NT${amount:,}", request=request, actor=user, team=team,
+          meta={"bill_id": bill.id})
     services.notify_discord(db, bill, None, "created")
     return back(f"/teams/{team.id}/bills/{bill.id}", msg="帳單已建立，複製連結給付款人即可")
 
@@ -114,6 +121,7 @@ def bill_detail(request: Request, team_id: int, bill_id: int, db: Session = Depe
     bill = db.get(Bill, bill_id)
     if not bill or bill.team_id != team.id:
         raise HTTPException(404, "找不到帳單")
+    services.expire_stale(db, bill)
     return render(request, db, "bill.html", {
         "user": user, "team": team, "role": role, "bill": bill, "teams": user_teams(db, user),
         "url": services.bill_url(db, bill), "nav": f"team{team.id}",
@@ -132,6 +140,8 @@ def cancel_bill(request: Request, team_id: int, bill_id: int, db: Session = Depe
         return back(f"/teams/{team.id}/bills/{bill.id}", err="已付款帳單不可取消")
     bill.status = "cancelled"
     db.commit()
+    audit(db, "bill_cancel", f"取消帳單「{bill.product_name}」", request=request, actor=user, team=team,
+          meta={"bill_id": bill.id})
     return back(f"/teams/{team.id}/bills/{bill.id}", msg="帳單已取消")
 
 
@@ -144,6 +154,8 @@ def sync_bill(request: Request, team_id: int, bill_id: int, db: Session = Depend
     if not bill or bill.team_id != team.id:
         raise HTTPException(404)
     n = sync_payments(db, bill)
+    audit(db, "bill_sync", f"向統一金流查詢「{bill.product_name}」{n} 筆交易", request=request, actor=user, team=team,
+          meta={"bill_id": bill.id})
     return back(f"/teams/{team.id}/bills/{bill.id}", msg=f"已向統一金流查詢 {n} 筆交易")
 
 
@@ -214,8 +226,11 @@ async def team_settings_save(request: Request, team_id: int, db: Session = Depen
             fee_type, fee_value = "fixed", 0
         methods[key] = {"enabled": enabled, "fee_type": fee_type, "fee_value": fee_value}
 
+    changes = describe_team_changes(team, name, webhook, inst or "3,6,12", methods)
     team.name, team.webhook_url, team.inst_periods, team.methods = name, webhook, inst or "3,6,12", methods
     db.commit()
+    if changes:
+        audit(db, "team_settings", "；".join(changes), request=request, actor=user, team=team)
     return back(url, msg="已儲存")
 
 
@@ -226,6 +241,7 @@ def webhook_test(request: Request, team_id: int, db: Session = Depends(get_db),
     team, _ = get_team_for(db, team_id, user, need_owner=True)
     if not team.webhook_url:
         return back(f"/teams/{team.id}/settings", err="尚未設定 Webhook")
+    audit(db, "webhook_test", "傳送 Webhook 測試訊息", request=request, actor=user, team=team)
     services.send_webhook(team.webhook_url, {"embeds": [{
         "title": "Webhook 測試", "description": f"{team.name} 的帳單通知會送到這裡。", "color": 0x5E6AD2}]})
     return back(f"/teams/{team.id}/settings", msg="已送出測試訊息")
@@ -250,6 +266,8 @@ def add_member(request: Request, team_id: int, db: Session = Depends(get_db), us
         return back(url, err="此成員已在團隊中")
     db.add(TeamMember(team_id=team.id, user_id=target.id, role="owner" if role == "owner" else "member"))
     db.commit()
+    audit(db, "member_add", f"加入{'擁有者' if role == 'owner' else '成員'} {target.display_name}", request=request,
+          actor=user, team=team, meta={"discord_id": discord_id})
     return back(url, msg="成員已加入" + ("" if target.registered else "，對方首次登入後會自動補齊名稱"))
 
 
@@ -267,9 +285,56 @@ def update_member(request: Request, team_id: int, member_id: int, db: Session = 
         if m.role == "owner" and len(owners) <= 1 and not user.is_admin:
             return back(url, err="團隊至少需要一位擁有者")
         db.delete(m)
+        audit(db, "member_remove", f"移除 {m.user.display_name}", request=request, actor=user, team=team,
+              meta={"discord_id": m.user.discord_id}, commit=False)
     elif action == "toggle_role":
         if m.role == "owner" and len(owners) <= 1:
             return back(url, err="團隊至少需要一位擁有者")
         m.role = "member" if m.role == "owner" else "owner"
+        audit(db, "member_role", f"{m.user.display_name} 改為{'擁有者' if m.role == 'owner' else '成員'}",
+              request=request, actor=user, team=team, meta={"discord_id": m.user.discord_id}, commit=False)
     db.commit()
     return back(url, msg="已更新成員")
+
+
+def describe_team_changes(team: Team, name: str, webhook: str, inst: str, methods: dict) -> list[str]:
+    out = []
+    if name != team.name:
+        out.append(f"名稱「{team.name}」→「{name}」")
+    if webhook != (team.webhook_url or ""):
+        out.append("預設 Webhook " + ("已更新" if webhook else "已移除"))
+    if inst != (team.inst_periods or "3,6,12"):
+        out.append(f"分期期數 {team.inst_periods} → {inst}")
+    old = team.methods or {}
+
+    def fee(c: dict) -> str:
+        v = c.get("fee_value") or 0
+        if not v:
+            return "免手續費"
+        return f"+{v:g}%" if c.get("fee_type") == "percent" else f"+{v:g} 元"
+
+    for key, new in methods.items():
+        label = payuni.METHODS[key][0]
+        prev = old.get(key) or {}
+        if bool(prev.get("enabled")) != new["enabled"]:
+            out.append(f"{'啟用' if new['enabled'] else '停用'} {label}")
+        elif new["enabled"] and fee(prev) != fee(new):
+            out.append(f"{label} 手續費 {fee(prev)} → {fee(new)}")
+    return out
+
+
+@router.get("/teams/{team_id}/logs", response_class=HTMLResponse)
+def team_logs(request: Request, team_id: int, action: str = "", page: int = 1, db: Session = Depends(get_db),
+              user: User = Depends(require_user)):
+    team, role = get_team_for(db, team_id, user)
+    q = select(AuditLog).where(AuditLog.scope == "team", AuditLog.team_id == team.id)
+    if action:
+        q = q.where(AuditLog.action == action)
+    total = db.scalar(select(func.count()).select_from(q.subquery()))
+    page = max(page, 1)
+    logs = list(db.scalars(q.order_by(AuditLog.id.desc()).offset((page - 1) * PER_PAGE).limit(PER_PAGE)))
+    return render(request, db, "logs.html", {
+        "user": user, "team": team, "role": role, "teams": user_teams(db, user), "nav": f"team{team.id}",
+        "logs": logs, "action": action, "page": page, "pages": max(1, -(-total // PER_PAGE)), "total": total,
+        "admin_view": False, "scope": "team", "team_id": 0, "base_path": f"/teams/{team.id}/logs",
+    })

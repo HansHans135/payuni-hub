@@ -23,11 +23,21 @@
   {% else %}
     {% if active %}
       <h2>{{ METHODS[active.method][0] if active.method in METHODS else '' }} 繳費資訊</h2>
-      <div class="paycode">{% if active.bank_type %}<span class="muted" style="font-size:13px">銀行 {{ active.bank_type }}</span><br>{% endif %}<span id="pn">{{ active.pay_no or '—' }}</span></div>
-      <dl class="kv"><dt>應繳金額</dt><dd>NT${{ active.total|money }}</dd>{% if active.expire_date %}<dt>繳費期限</dt><dd class="mono">{{ active.expire_date }}</dd>{% endif %}</dl>
+      {% if active.pay_no %}
+      <div class="paycode">
+        {% if active.method == 'atm' and active.bank_type %}<span class="muted" style="font-size:13px">銀行代碼 {{ active.bank_type }}</span><br>
+        {% elif active.store %}<span class="muted" style="font-size:13px">{{ active.store }}</span><br>{% endif %}
+        <span id="pn">{{ active.pay_no }}</span></div>
+      {% else %}
+      <div class="flash">已取號，但尚未收到繳費代碼，請按「重新整理狀態」</div>
+      {% endif %}
+      <dl class="kv">{% if active.method == 'atm' and active.pay_no %}<dt>轉帳帳號</dt><dd class="mono">{{ active.bank_type }}-{{ active.pay_no }}</dd>{% endif %}
+        <dt>應繳金額</dt><dd>NT${{ active.total|money }}</dd>{% if active.expire_date %}<dt>繳費期限</dt><dd class="mono">{{ active.expire_date }}</dd>{% endif %}</dl>
       <div class="inline" style="margin:14px 0 22px"><button type="button" class="btn sm" data-copy="pn">複製代碼</button>
         <form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">重新整理狀態</button></form></div>
       <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款</div>
+    {% elif expired %}
+      <div class="flash err">先前取得的{{ METHODS[expired.method][0] }}代碼已於 {{ expired.expire_date }} 逾期失效，請重新選擇付款方式</div>
     {% endif %}
     {% if not ready or not options %}
       <p class="dim" style="margin:0">目前無可用的付款方式，請聯絡 {{ bill.team.name }}。</p>

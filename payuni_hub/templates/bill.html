@@ -31,7 +31,7 @@
     <thead><tr><th>訂單編號</th><th>付款方式</th><th class="num">手續費</th><th class="num">實付</th><th>狀態</th><th>UNi 序號</th><th>時間</th></tr></thead>
     <tbody>
     {% for p in bill.payments %}
-      <tr><td class="mono">{{ p.mer_trade_no }}</td><td>{{ METHODS[p.method][0] if p.method in METHODS else p.method }}</td>
+      <tr><td class="mono">{{ p.mer_trade_no }}</td><td>{{ METHODS[p.method][0] if p.method in METHODS else p.method }}{% if p.pay_no %}<br><span class="mono muted">{{ p.store or p.bank_type }} {{ p.pay_no }}{% if p.expire_date %} · 期限 {{ p.expire_date }}{% endif %}</span>{% endif %}</td>
         <td class="num">{{ p.fee|money }}</td><td class="num">NT${{ p.total|money }}</td>
         <td><span class="pill {{ p.status }}">{{ STATUS_LABEL.get(p.status, p.status) }}</span>{% if p.message %} <span class="muted">{{ p.message }}</span>{% endif %}</td>
         <td class="mono dim">{{ p.trade_no or '—' }}</td><td class="mono muted">{{ p.updated_at|dt }}</td></tr>

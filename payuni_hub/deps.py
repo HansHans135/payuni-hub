@@ -13,6 +13,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
 from . import payuni
+from .audit import ACTIONS
 from .db import SessionLocal, Team, TeamMember, User, get_settings
 
 BASE_DIR = Path(__file__).parent
@@ -25,7 +26,9 @@ STATUS_LABEL = {
     "unpaid": "未付款", "issued": "待繳費", "paid": "已付款", "cancelled": "已取消",
     "created": "已建立", "pending": "處理中", "failed": "失敗", "expired": "已逾期", "mismatch": "金額不符",
 }
-templates.env.globals.update(STATUS_LABEL=STATUS_LABEL, METHODS=payuni.METHODS, PAYMENT_TYPE=payuni.PAYMENT_TYPE)
+# 靜態檔版本號（檔案修改時間），避免瀏覽器快取舊的 CSS
+STATIC_V = int(max(f.stat().st_mtime for f in (BASE_DIR / "static").iterdir()))
+templates.env.globals.update(STATIC_V=STATIC_V, ACTIONS=ACTIONS, STATUS_LABEL=STATUS_LABEL, METHODS=payuni.METHODS, PAYMENT_TYPE=payuni.PAYMENT_TYPE)
 templates.env.filters["money"] = lambda v: f"{int(v or 0):,}"
 TZ = ZoneInfo("Asia/Taipei")
 templates.env.filters["dt"] = (

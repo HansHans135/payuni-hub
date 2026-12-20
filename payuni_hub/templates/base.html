@@ -5,6 +5,7 @@
 <div class="shell">
   <aside class="side">
     <a class="brand" href="/"><span class="mark">P</span>{{ site_name }}</a>
+    <nav class="side-nav">
     <a class="nav {{ 'on' if nav == 'home' }}" href="/"><span class="dot"></span>總覽</a>
     {% if teams %}<div class="side-label">團隊</div>{% endif %}
     {% for t, r in teams %}
@@ -13,7 +14,9 @@
     {% if user.is_admin %}
       <div class="side-label">系統</div>
       <a class="nav {{ 'on' if nav == 'admin' }}" href="/admin"><span class="dot"></span>總管理</a>
+      <a class="nav {{ 'on' if nav == 'logs' }}" href="/admin/logs"><span class="dot"></span>平台紀錄</a>
     {% endif %}
+    </nav>
     <div class="side-foot">
       <img class="avatar" src="{{ user.avatar_url }}" alt="">
       <span class="who">{{ user.username }}</span>

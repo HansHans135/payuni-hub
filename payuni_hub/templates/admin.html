@@ -34,7 +34,7 @@
 </form>
 
 <div class="panel">
-  <div class="panel-head"><div><h2>使用者</h2><p>透過 Discord ID 預先加入、尚未登入的使用者會標示為未登入</p></div></div>
+  <div class="panel-head"><div><h2>使用者</h2><p>透過 Discord ID 預先加入、尚未登入的使用者會標示為未登入</p></div><a class="btn sm" href="/admin/logs?action=login_denied">查看被拒絕的登入</a></div>
   <div class="table-wrap"><table>
     <thead><tr><th>使用者</th><th>Discord ID</th><th>權限</th><th>最後登入</th><th></th></tr></thead>
     <tbody>
@@ -52,6 +52,13 @@
     {% endfor %}
     </tbody>
   </table></div>
+  <form class="panel-body inline" method="post" action="/admin/users" style="border-top:1px solid var(--line);flex-wrap:wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="text" name="discord_id" placeholder="Discord ID" inputmode="numeric" pattern="\d{15,21}" required style="max-width:260px" class="mono">
+    <label class="check"><input type="checkbox" name="is_admin"> 總管理員</label>
+    <button class="btn primary">預先加入使用者</button>
+    <span class="muted" style="font-size:12px">只有被預先加入（或已加入團隊）的 Discord 帳號才能登入，其他人登入會被拒絕並記錄</span>
+  </form>
 </div>
 
 <div class="panel">

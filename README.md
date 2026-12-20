@@ -15,8 +15,9 @@ FastAPI + SQLAlchemy + Jinja2。串接 [統一金流 PAYUNi 整合式支付頁 U
 
 ## 啟動
 ```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
-HOST=0.0.0.0 PORT=8000 DATABASE_URL=sqlite:///./data.db .venv/bin/python -m app
+pip3 install -r requirements.txt
+python3 app.py
+# 設定：cp .env.example .env 後修改（系統環境變數優先於 .env）
 ```
 `DATABASE_URL` 也可用 PostgreSQL（`postgresql+psycopg://...`，需另裝 driver）。
 

@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block title %}設定 · {{ team.name }}{% endblock %}
 {% block crumb %}<a href="/">團隊</a><span class="sep">/</span><a href="/teams/{{ team.id }}">{{ team.name }}</a><span class="sep">/</span><b>設定</b>{% endblock %}
 {% block content %}
+{% set tab = "settings" %}{% include "_team_tabs.html" %}
 <div class="page-head"><div><h1>團隊設定</h1><p>付款方式、手續費、通知與成員</p></div></div>
 <form method="post" action="/teams/{{ team.id }}/settings">
 <input type="hidden" name="csrf" value="{{ csrf }}">

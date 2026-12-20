@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from . import payuni, services
+from .audit import audit
 from .db import Bill, Payment, get_settings
 from .deps import get_db, render
 from .routes_team import sync_payments
@@ -28,13 +29,17 @@ def get_bill(db: Session, token: str) -> Bill:
 @router.get("/pay/{token}", response_class=HTMLResponse)
 def pay_page(request: Request, token: str, db: Session = Depends(get_db)):
     bill = get_bill(db, token)
+    services.expire_stale(db, bill)
     options = services.method_options(bill.team, bill.amount)
     for o in options:
         o["fee_text"] = services.describe_fee(o)
     active = next((p for p in bill.payments if p.status == "issued"), None)
     paid = next((p for p in bill.payments if p.status == "paid"), None)
+    # 最近一筆 ATM/超商代碼若已逾期且沒有新的有效代碼，提示付款人重新選擇
+    last_code = next((p for p in bill.payments if p.method in ("atm", "cvs") and p.pay_no), None)
+    expired = last_code if (last_code and last_code.status == "expired" and not active) else None
     return render(request, db, "pay.html", {
-        "bill": bill, "options": options, "active": active, "paid": paid,
+        "bill": bill, "options": options, "active": active, "paid": paid, "expired": expired,
         "ready": services.payuni_config(db).ready,
         "sandbox": get_settings(db)["payuni_sandbox"] == "1",
     })
@@ -55,6 +60,9 @@ def checkout(request: Request, token: str, method: str = Form(...), email: str =
                   fee=opt["fee"], total=opt["total"])
     db.add(pay)
     db.commit()
+    audit(db, "checkout", f"付款人以 {opt['label']} 前往付款「{bill.product_name}」NT${pay.total:,}（手續費 {pay.fee}）",
+          request=request, actor_label="付款人", team=bill.team,
+          meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no})
 
     base = get_settings(db)["base_url"].rstrip("/")
     params = dict(payuni.METHODS[method][1])

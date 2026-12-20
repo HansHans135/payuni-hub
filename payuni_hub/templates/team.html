@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ team.name }}{% endblock %}
 {% block crumb %}<a href="/">團隊</a><span class="sep">/</span><b>{{ team.name }}</b>{% endblock %}
-{% block actions %}{% if role == 'owner' %}<a class="btn sm" href="/teams/{{ team.id }}/settings">團隊設定</a>{% endif %}{% endblock %}
 {% block content %}
+{% set tab = "bills" %}{% include "_team_tabs.html" %}
 <div class="page-head"><div><h1>帳單</h1><p>{{ team.name }} 的所有帳單紀錄</p></div>
   <div class="dim">已收款 <b style="color:var(--text)">NT${{ paid_sum|money }}</b></div></div>
 <div class="split">

@@ -5,6 +5,8 @@ import math
 import secrets
 import threading
 import time
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy.orm import Session
@@ -90,12 +92,7 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
     pay.trade_no = data.get("TradeNo") or pay.trade_no
     pay.payment_type = str(data.get("PaymentType") or pay.payment_type)
     pay.message = (data.get("Message") or pay.message or "")[:200]
-    if data.get("PayNo"):
-        pay.pay_no = data["PayNo"]
-    if data.get("BankType"):
-        pay.bank_type = data["BankType"]
-    if data.get("ExpireDate"):
-        pay.expire_date = data["ExpireDate"]
+    apply_pay_code(pay, data)
     pay.raw = {**(pay.raw or {}), source: data}
 
     # 金額檢查：回傳金額必須等於應付金額才算付款
@@ -105,6 +102,20 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
         new_status = "mismatch"
 
     bill = pay.bill
+    if new_status != prev_status and new_status in ("issued", "paid", "failed", "mismatch", "cancelled", "expired"):
+        from .audit import audit
+        label = payuni.METHODS.get(pay.method, (pay.method,))[0]
+        detail = {
+            "issued": f"{label} 取號成功 {pay.bank_type} {pay.pay_no}".rstrip(),
+            "paid": f"{label} 付款成功 NT${pay.total:,}",
+            "failed": f"{label} 付款失敗：{pay.message or data.get('Status', '')}",
+            "mismatch": f"金額不符：應付 {pay.total}，收到 {data.get('TradeAmt')}",
+            "cancelled": f"{label} 付款取消",
+            "expired": f"{label} 交易逾期",
+        }[new_status]
+        action = {"cancelled": "payment_failed", "expired": "payment_failed"}.get(new_status, f"payment_{new_status}")
+        audit(db, action, f"「{bill.product_name}」{detail}", actor_label=f"統一金流 ({source})", team=bill.team,
+              meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "trade_no": pay.trade_no}, commit=False)
     just_paid = False
     if new_status == "paid" and bill.status != "paid":
         bill.status = "paid"
@@ -119,6 +130,68 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
     elif new_status == "issued" and prev_status != "issued":
         notify_discord(db, bill, pay, "issued")
     return pay
+
+
+# ── ATM / 超商代碼 繳費資訊 ─────────────────────────────────
+def apply_pay_code(pay: Payment, data: dict) -> None:
+    """UPP 回傳 (ReturnURL / NotifyURL) 用 PayNo / BankType / Store / ExpireDate；
+    交易查詢 API 用 OffPayNo / OffChannel / OffExpireTime，兩種都要吃。"""
+    if pay.payment_type not in ("2", "3") and pay.method not in ("atm", "cvs"):
+        return
+    is_cvs = pay.payment_type == "3" or (pay.payment_type not in ("2",) and pay.method == "cvs")
+    pay_no = data.get("PayNo") or data.get("OffPayNo")
+    if pay_no and pay_no != "-":
+        pay.pay_no = pay_no[:60]
+    channel = data.get("Store") if is_cvs else data.get("BankType")
+    channel = channel or data.get("OffChannel")
+    if channel and channel != "-":
+        if is_cvs:
+            pay.store = channel[:30]
+        else:
+            pay.bank_type = channel[:10]
+    expire = data.get("ExpireDate") or data.get("OffExpireTime")
+    if expire and expire != "-":
+        pay.expire_date = expire[:30]
+
+
+TW = ZoneInfo("Asia/Taipei")
+
+
+def expire_at(pay: Payment) -> datetime | None:
+    """繳費期限 (台灣時間) 轉成 UTC naive datetime；只有日期時視為當日 23:59:59。"""
+    raw = (pay.expire_date or "").strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+        if fmt == "%Y-%m-%d":
+            dt = dt.replace(hour=23, minute=59, second=59)
+        return dt.replace(tzinfo=TW).astimezone(timezone.utc).replace(tzinfo=None)
+    return None
+
+
+def expire_stale(db: Session, bill: Bill) -> bool:
+    """把已過繳費期限、仍是「待繳費」的代碼標為逾期；沒有其它有效代碼時帳單退回未付款。"""
+    changed = False
+    current = now()
+    for pay in bill.payments:
+        if pay.status != "issued":
+            continue
+        deadline = expire_at(pay)
+        if deadline and deadline < current:
+            pay.status = "expired"
+            changed = True
+            from .audit import audit
+            label = payuni.METHODS.get(pay.method, (pay.method,))[0]
+            audit(db, "payment_failed", f"「{bill.product_name}」{label} 繳費期限 {pay.expire_date} 已過，代碼失效",
+                  actor_label="系統", team=bill.team,
+                  meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no}, commit=False)
+    if changed:
+        if bill.status == "issued" and not any(p.status == "issued" for p in bill.payments):
+            bill.status = "unpaid"
+        db.commit()
+    return changed
 
 
 # ── Discord Webhook ────────────────────────────────────────

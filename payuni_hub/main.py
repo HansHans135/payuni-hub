@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import routes_admin, routes_pay, routes_team
+from .audit import audit
 from .db import SessionLocal, User, get_settings, init_db, now, set_settings
 from .deps import (BASE_DIR, SESSION_COOKIE, LoginRequired, check_csrf, current_user, get_db, read_session,
                    render, write_session)
@@ -93,6 +94,7 @@ def setup_save(request: Request, db: Session = Depends(get_db), setup_token: str
         "discord_client_secret": discord_client_secret.strip(),
         "site_name": site_name.strip() or "PAYUNi Hub",
     })
+    audit(db, "setup", f"完成初始設定，對外網址 {base_url.strip()}", request=request, actor_label="(setup)")
     resp = RedirectResponse("/login?msg=設定完成，請用 Discord 登入，第一位登入者將成為總管理員", status_code=303)
     # 記住是誰完成 setup，避免別人搶先登入成為管理員
     sess = read_session(request, db)
@@ -139,22 +141,36 @@ def auth_callback(request: Request, code: str = "", state: str = "", db: Session
                        timeout=15).raise_for_status().json()
     except Exception as e:  # noqa: BLE001
         log.warning("discord oauth failed: %s", e)
+        audit(db, "login_failed", f"Discord OAuth 失敗：{type(e).__name__}", request=request, actor_label="")
         return RedirectResponse("/login?err=Discord 登入失敗，請確認 OAuth 設定", status_code=303)
 
-    user = db.query(User).filter_by(discord_id=str(me["id"])).first()
+    discord_id = str(me["id"])
+    discord_name = me.get("global_name") or me.get("username") or discord_id
+    user = db.query(User).filter_by(discord_id=discord_id).first()
     first = not has_users(db)
     if first and not sess.get("setup_ok"):
+        audit(db, "login_denied", f"{discord_name} ({discord_id}) 嘗試以第一位使用者登入，但不是完成初始設定的瀏覽器",
+              request=request, actor_label=discord_name, meta={"discord_id": discord_id})
         return RedirectResponse("/login?err=請使用完成初始設定的瀏覽器登入", status_code=303)
+    if not user and not first:
+        # 未被預先加入的帳號：不建立使用者，只留紀錄
+        audit(db, "login_denied", f"{discord_name} ({discord_id}) 未被加入任何團隊或使用者名單",
+              request=request, actor_label=discord_name,
+              meta={"discord_id": discord_id, "username": me.get("username")})
+        return RedirectResponse(
+            f"/login?err=此 Discord 帳號尚未被加入，請將你的 Discord ID {discord_id} 提供給團隊管理員", status_code=303)
     if not user:
-        user = User(discord_id=str(me["id"]), is_admin=first)
+        user = User(discord_id=discord_id, is_admin=True)
         db.add(user)
-    user.username = me.get("global_name") or me.get("username") or str(me["id"])
+    user.username = discord_name
     user.avatar = me.get("avatar")
     user.last_login_at = now()
     db.commit()
     if first:
         set_settings(db, {"setup_token": ""})
         log.info("first user %s is now super admin", user.username)
+    audit(db, "login", f"{user.username} 登入" + ("（第一位使用者，成為總管理員）" if first else ""),
+          request=request, actor=user)
 
     resp = RedirectResponse("/admin?msg=歡迎，你是總管理員。請先設定統一金流金鑰" if first else "/", status_code=303)
     write_session(resp, db, {"uid": user.id, "csrf": secrets.token_urlsafe(16)})
@@ -162,8 +178,11 @@ def auth_callback(request: Request, code: str = "", state: str = "", db: Session
 
 
 @app.post("/logout")
-def logout(request: Request, db: Session = Depends(get_db), csrf: str = Form("")):
+def logout(request: Request, db: Session = Depends(get_db), csrf: str = Form(""),
+           user: User | None = Depends(current_user)):
     check_csrf(request, db, csrf)
+    if user:
+        audit(db, "logout", f"{user.username} 登出", request=request, actor=user)
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie(SESSION_COOKIE)
     return resp

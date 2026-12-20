@@ -1,0 +1,55 @@
+{% extends "base.html" %}{% block title %}{{ '平台紀錄' if admin_view else '紀錄 · ' ~ team.name }}{% endblock %}
+{% block crumb %}{% if admin_view %}<b>平台紀錄</b>{% else %}<a href="/">團隊</a><span class="sep">/</span><a href="/teams/{{ team.id }}">{{ team.name }}</a><span class="sep">/</span><b>紀錄</b>{% endif %}{% endblock %}
+{% block content %}
+{% if not admin_view %}{% set tab = "logs" %}{% include "_team_tabs.html" %}{% endif %}
+<div class="page-head"><div>
+  <h1>{{ '平台紀錄' if admin_view else '團隊紀錄' }}</h1>
+  <p>{% if admin_view %}登入、系統設定、使用者與團隊管理；切換到「團隊」可看所有團隊的操作{% else %}帳單、付款、成員與設定的操作紀錄{% endif %}</p>
+</div><span class="dim">共 {{ total }} 筆</span></div>
+
+<div class="panel">
+  <form class="panel-head log-filters" method="get">
+    {% if admin_view %}
+    <div class="filters">
+      {% for k, l in [('system', '系統'), ('team', '團隊'), ('all', '全部')] %}
+        <a class="{{ 'on' if scope == k }}" href="?scope={{ k }}">{{ l }}</a>
+      {% endfor %}
+      <input type="hidden" name="scope" value="{{ scope }}">
+    </div>
+    {% endif %}
+    <div class="inline">
+      {% if admin_view and scope != 'system' %}
+      <select name="team_id" onchange="this.form.submit()"><option value="0">所有團隊</option>
+        {% for t in all_teams %}<option value="{{ t.id }}" {{ 'selected' if t.id == team_id }}>{{ t.name }}</option>{% endfor %}</select>
+      {% endif %}
+      <select name="action" onchange="this.form.submit()"><option value="">所有動作</option>
+        {% for k, (l, _lv) in ACTIONS.items() %}<option value="{{ k }}" {{ 'selected' if k == action }}>{{ l }}</option>{% endfor %}</select>
+    </div>
+  </form>
+  {% if logs %}
+  <div class="table-wrap"><table class="log-table">
+    <thead><tr><th>時間</th><th>動作</th>{% if admin_view and scope != 'system' %}<th>團隊</th>{% endif %}<th>操作者</th><th>內容</th><th>IP</th></tr></thead>
+    <tbody>
+    {% for l in logs %}{% set a = ACTIONS.get(l.action, (l.action, 'info')) %}
+      <tr>
+        <td class="mono muted">{{ l.created_at|dt }}</td>
+        <td><span class="pill lv-{{ a[1] }}">{{ a[0] }}</span></td>
+        {% if admin_view and scope != 'system' %}<td class="dim">{% if l.team %}<a href="/teams/{{ l.team.id }}/logs">{{ l.team.name }}</a>{% else %}—{% endif %}</td>{% endif %}
+        <td class="nw">{{ l.actor_label or '—' }}</td>
+        <td class="msg">{{ l.message }}{% if l.meta.bill_id and l.team_id %} <a class="muted" href="/teams/{{ l.team_id }}/bills/{{ l.meta.bill_id }}">→ 帳單</a>{% endif %}</td>
+        <td class="mono muted">{{ l.ip or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">沒有紀錄</div>{% endif %}
+</div>
+{% if pages > 1 %}
+{% set qs = ('scope=' ~ scope ~ '&' if admin_view else '') ~ 'action=' ~ action ~ ('&team_id=' ~ team_id if team_id else '') %}
+<div class="pager">
+  {% if page > 1 %}<a class="btn sm" href="{{ base_path }}?{{ qs }}&page={{ page - 1 }}">上一頁</a>{% endif %}
+  <span class="muted">{{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a class="btn sm" href="{{ base_path }}?{{ qs }}&page={{ page + 1 }}">下一頁</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
