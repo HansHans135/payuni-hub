@@ -204,12 +204,16 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; m
           font-variant-numeric: tabular-nums; }
 .amount small { font-size: 14px; color: var(--text-2); font-weight: 500; margin-right: 4px; letter-spacing: 0; }
 
-.opt { display: grid; grid-template-columns: 18px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px;
+.opt { display: grid; grid-template-columns: 18px 40px 1fr auto; gap: 12px; align-items: center; padding: 12px 14px;
        border: 1px solid var(--line-2); border-radius: var(--r-sm); cursor: pointer; margin-bottom: 8px;
        transition: border-color .15s var(--ease), background .15s var(--ease); }
 .opt:hover { background: var(--s2); }
 .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .opt input { accent-color: var(--accent); margin: 0; }
+.opt-icon { display: block; width: 40px; height: 27px; border-radius: 4px; object-fit: contain; box-sizing: border-box; }
+/* 只有字標的官方 logo 放在白底卡片上，與其他卡片形狀的標章對齊 */
+.opt-icon.tile { background: #fff; border: 1px solid #dfe2e6; padding: 3px 2px; }
+.opt-icon.tile[src*="/jkopay."] { background: #c9191d; border-color: #c9191d; }  /* 街口官方 logo 為白字 */
 .opt .fee { color: var(--muted); font-size: 12px; }
 .opt .tot { font-variant-numeric: tabular-nums; font-weight: 500; }
 .total-line { display: flex; justify-content: space-between; padding: 14px 0 4px; border-top: 1px solid var(--line);

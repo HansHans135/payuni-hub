@@ -46,6 +46,7 @@
       <label>付款方式</label>
       {% for o in options %}
       <label class="opt"><input type="radio" name="method" value="{{ o.key }}" data-total="{{ o.total }}" {{ 'checked' if loop.first }} required>
+        <img class="opt-icon{{ ' tile' if o.key in LOGO_TILED }}" src="/static/pay-icons/{{ o.key }}.svg?v={{ STATIC_V }}" alt="" width="40" height="27" loading="lazy">
         <span>{{ o.label }}<br><span class="fee">{{ o.fee_text }}</span></span><span class="tot">NT${{ o.total|money }}</span></label>
       {% endfor %}
       <div class="field" style="margin-top:14px"><label>Email（選填，用於收取付款通知）</label><input type="email" name="email" placeholder="you@example.com"></div>

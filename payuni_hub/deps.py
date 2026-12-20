@@ -27,8 +27,9 @@ STATUS_LABEL = {
     "created": "已建立", "pending": "處理中", "failed": "失敗", "expired": "已逾期", "mismatch": "金額不符",
 }
 # 靜態檔版本號（檔案修改時間），避免瀏覽器快取舊的 CSS
-STATIC_V = int(max(f.stat().st_mtime for f in (BASE_DIR / "static").iterdir()))
-templates.env.globals.update(STATIC_V=STATIC_V, ACTIONS=ACTIONS, STATUS_LABEL=STATUS_LABEL, METHODS=payuni.METHODS, PAYMENT_TYPE=payuni.PAYMENT_TYPE)
+STATIC_V = int(max(f.stat().st_mtime for f in (BASE_DIR / "static").rglob("*") if f.is_file()))
+templates.env.globals.update(STATIC_V=STATIC_V, ACTIONS=ACTIONS, STATUS_LABEL=STATUS_LABEL, METHODS=payuni.METHODS, PAYMENT_TYPE=payuni.PAYMENT_TYPE,
+                             LOGO_TILED=payuni.LOGO_TILED)
 templates.env.filters["money"] = lambda v: f"{int(v or 0):,}"
 TZ = ZoneInfo("Asia/Taipei")
 templates.env.filters["dt"] = (

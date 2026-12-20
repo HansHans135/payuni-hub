@@ -131,6 +131,9 @@ METHODS: dict[str, tuple[str, dict, bool]] = {
     "aftee": ("AFTEE 先享後付", {"Aftee": 1}, False),
 }
 
+# 付款方式圖示在 static/pay-icons/{key}.svg；以下為只有字標的官方 logo，付款頁會加白底卡片
+LOGO_TILED = frozenset({"samsungpay", "linepay", "jkopay", "icash", "aftee"})
+
 PAYMENT_TYPE = {
     "1": "信用卡", "2": "ATM 轉帳", "3": "超商代碼", "5": "超商取貨付款", "6": "icash Pay",
     "7": "AFTEE", "9": "LINE Pay", "10": "宅配到付", "11": "街口支付", "13": "分期趣",
