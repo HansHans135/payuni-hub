@@ -40,18 +40,21 @@
 <div class="panel">
   <div class="panel-head"><div><h2>收款網路</h2><p>勾選開放付款人使用的網路。地址需先在 OKX 資金帳戶 → 充值 產生，再按「更新收款地址」</p></div>
     <span class="muted" style="font-size:12px">{% if s.okx_networks_at %}上次更新 {{ s.okx_networks_at.replace('T', ' ') }} UTC{% endif %}</span></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th style="width:36px"></th><th>網路</th><th>OKX 收款地址</th><th class="num">最低入金</th><th>狀態</th></tr></thead>
-    <tbody>
-    {% for c in chains %}
-      <tr><td><input type="checkbox" name="chain" value="{{ c.chain }}" {{ 'checked' if c.on }} id="ch{{ loop.index }}"></td>
-        <td style="white-space:nowrap"><label for="ch{{ loop.index }}">{{ c.label }}</label><br><span class="mono muted" style="font-size:11.5px">{{ c.chain }}</span></td>
-        <td class="mono dim" style="overflow-wrap:anywhere">{{ c.net.addr if c.net and c.net.addr else '—' }}{% if c.net and c.net.memo %}<br><span class="muted">Memo {{ c.net.memo }}</span>{% endif %}</td>
-        <td class="num mono">{{ c.net.min_dep if c.net else '—' }}</td>
-        <td>{% if not c.net %}<span class="pill plain">未讀取</span>{% elif not c.net.addr %}<span class="pill failed">無地址</span>{% elif not c.net.can_dep %}<span class="pill failed">暫停入金</span>{% else %}<span class="pill paid">可入金</span>{% endif %}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
+  <div class="net-list">
+  {% for c in chains %}
+    <label class="net-row">
+      <input type="checkbox" name="chain" value="{{ c.chain }}" {{ 'checked' if c.on }}>
+      <div class="net-main">
+        <div class="net-name"><b>{{ c.label }}</b><span class="mono">{{ c.chain }}</span></div>
+        <div class="net-addr mono">{% if c.net and c.net.addr %}{{ c.net.addr }}{% if c.net.memo %} · Memo {{ c.net.memo }}{% endif %}{% elif c.net %}尚未在 OKX 產生地址{% else %}尚未讀取{% endif %}</div>
+      </div>
+      <div class="net-side">
+        {% if not c.net %}<span class="pill plain">未讀取</span>{% elif not c.net.addr %}<span class="pill failed">無地址</span>{% elif not c.net.can_dep %}<span class="pill failed">暫停入金</span>{% else %}<span class="pill paid">可入金</span>{% endif %}
+        {% if c.net %}<small>最低 {{ c.net.min_dep }}</small>{% endif %}
+      </div>
+    </label>
+  {% endfor %}
+  </div>
 </div>
 <div style="margin:16px 0 0" class="inline"><button class="btn primary">儲存設定</button></div>
 </form>

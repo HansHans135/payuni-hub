@@ -40,7 +40,7 @@ python3 app.py
 
 ## USDT 收款（OKX）
 1. OKX → API 建立 API Key：權限只勾「讀取」、綁定伺服器 IP（建議用專用子帳戶，收款資金與主帳戶分開）
-2. OKX 資金帳戶 → 充值 USDT，先在要開放的網路產生收款地址（預設 TRC20 / ERC20 / BEP20）
+2. OKX 資金帳戶 → 充值 USDT，先在要開放的網路產生收款地址（預設 TRC20 / ERC20 / Polygon；OKX 沒有 BSC 網路）。入金帳戶設為資金帳戶或交易帳戶都可以
 3. 總管理 → **USDT 收款**：填入 API Key / Secret / Passphrase、勾選網路，儲存後會自動讀取地址
 4. 團隊設定啟用「USDT 虛擬貨幣」，可設定手續費（+N 元或 +N%）作為匯差保護
 

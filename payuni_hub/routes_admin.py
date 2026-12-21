@@ -165,7 +165,7 @@ def admin_usdt(request: Request, db: Session = Depends(get_db), user: User = Dep
     nets = usdt.networks(db)
     selected = usdt.selected_chains(db)
     chains = [{"chain": c, "label": okx.chain_label(c), "on": c in selected, "net": nets.get(c)}
-              for c in dict.fromkeys([*selected, *okx.CHAINS, *nets])]
+              for c in dict.fromkeys([*selected, *(nets or okx.CHAINS)])]  # 讀到 OKX 資料後只列 OKX 實際支援的網路
     try:
         live = okx.usdt_twd_rate()
         live_err = ""

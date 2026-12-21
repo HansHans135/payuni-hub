@@ -227,7 +227,7 @@ DEFAULTS = {
     "okx_secret": "",
     "okx_passphrase": "",
     "okx_base_url": "https://www.okx.com",
-    "okx_chains": "USDT-TRC20,USDT-ERC20,USDT-BSC",
+    "okx_chains": "USDT-TRC20,USDT-ERC20,USDT-Polygon",  # OKX 沒有 BSC 網路
     "okx_rate_source": "okx",      # okx | manual
     "okx_manual_rate": "",         # 手動匯率；OKX 取不到或超出範圍時的備援
     "okx_rate_min": "25",

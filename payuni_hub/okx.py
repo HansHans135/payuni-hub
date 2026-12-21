@@ -24,16 +24,15 @@ MICRO = 10 ** 6  # USDT 金額一律以整數「百萬分之一 USDT」保存，
 CHAINS: dict[str, tuple[str, str]] = {
     "USDT-TRC20": ("TRON (TRC20)", "https://tronscan.org/#/transaction/{tx}"),
     "USDT-ERC20": ("Ethereum (ERC20)", "https://etherscan.io/tx/{tx}"),
-    "USDT-BSC": ("BNB Smart Chain (BEP20)", "https://bscscan.com/tx/{tx}"),
     "USDT-Polygon": ("Polygon", "https://polygonscan.com/tx/{tx}"),
     "USDT-Arbitrum One": ("Arbitrum One", "https://arbiscan.io/tx/{tx}"),
     "USDT-Optimism": ("Optimism", "https://optimistic.etherscan.io/tx/{tx}"),
     "USDT-Avalanche C-Chain": ("Avalanche C-Chain", "https://snowtrace.io/tx/{tx}"),
     "USDT-Solana": ("Solana", "https://solscan.io/tx/{tx}"),
-    "USDT-TON": ("TON", "https://tonviewer.com/transaction/{tx}"),
+    "USDT-The Open Network (TON)": ("TON", "https://tonviewer.com/transaction/{tx}"),
     "USDT-X Layer": ("X Layer", "https://www.oklink.com/xlayer/tx/{tx}"),
 }
-DEFAULT_CHAINS = "USDT-TRC20,USDT-ERC20,USDT-BSC"
+DEFAULT_CHAINS = "USDT-TRC20,USDT-ERC20,USDT-Polygon"
 
 # deposit-history 的 state
 DEP_SUCCESS = "2"
@@ -124,11 +123,12 @@ def _get(cfg: OkxConfig, path: str, params: dict | None = None) -> list[dict]:
 
 
 def deposit_addresses(cfg: OkxConfig, ccy: str = "USDT") -> dict[str, dict]:
-    """每條鏈挑一個資金帳戶 (to=6) 的地址；有多個時優先 selected。"""
+    """每條鏈挑一個地址；有多個時優先 selected。
+    入金帳戶 to=6 (資金) 或 18 (交易) 都接受：入帳紀錄兩者都查得到，依使用者在 OKX 的設定而定。"""
     out: dict[str, dict] = {}
     for row in _get(cfg, "/api/v5/asset/deposit-address", {"ccy": ccy}):
         chain = row.get("chain", "")
-        if not chain or not row.get("addr") or str(row.get("to", "6")) != "6":
+        if not chain or not row.get("addr"):
             continue
         if chain not in out or (row.get("selected") and not out[chain].get("selected")):
             out[chain] = {"addr": row["addr"], "selected": bool(row.get("selected")),

@@ -287,4 +287,14 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; m
   .usdt-row.stack .copyline > code { flex-basis: 100%; font-size: 12px; }
   .usdt-row .amt b { font-size: 18px; }
 }
+/* 總管理：USDT 收款網路 */
+.net-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 14px; align-items: center;
+  padding: 11px 20px; border-top: 1px solid var(--line); cursor: pointer; }
+.net-row:hover { background: var(--s2); }
+.net-row input { accent-color: var(--accent); margin: 0; }
+.net-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.net-name span { color: var(--muted); font-size: 11.5px; }
+.net-addr { margin-top: 3px; font-size: 12px; color: var(--text-2); word-break: break-all; }
+.net-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; }
+.net-side small { color: var(--muted); font-size: 11.5px; }
 [hidden] { display: none !important; }
