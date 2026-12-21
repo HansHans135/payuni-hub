@@ -32,6 +32,7 @@ templates.env.globals.update(STATIC_V=STATIC_V, ACTIONS=ACTIONS, STATUS_LABEL=ST
                              PAYMENT_TYPE=payuni.PAYMENT_TYPE, LOGO_TILED=payuni.LOGO_TILED,
                              method_label=services.method_label, chain_label=okx.chain_label, tx_url=okx.tx_url)
 templates.env.filters["usdt"] = okx.fmt_micro
+templates.env.filters["short_id"] = lambda v: v if len(v or "") <= 20 else f"{v[:10]}…{v[-6:]}"
 templates.env.filters["money"] = lambda v: f"{int(v or 0):,}"
 TZ = ZoneInfo("Asia/Taipei")
 templates.env.filters["dt"] = (

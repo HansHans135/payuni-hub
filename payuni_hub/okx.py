@@ -61,7 +61,8 @@ def chain_label(chain: str) -> str:
 
 
 def tx_url(chain: str, tx_id: str) -> str:
-    tpl = CHAINS.get(chain, (None, ""))[1]
+    # "USDT-X Layer (USDT0)" 這類變體沿用同一條鏈的瀏覽器
+    tpl = (CHAINS.get(chain) or CHAINS.get(chain.split(" (")[0]) or (None, ""))[1]
     return tpl.format(tx=tx_id) if tpl and tx_id else ""
 
 

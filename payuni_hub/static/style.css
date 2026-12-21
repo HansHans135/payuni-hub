@@ -93,6 +93,12 @@ table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 10px 18px;
      border-bottom: 1px solid var(--line); white-space: nowrap; }
 td.nw, td.mono { white-space: nowrap; }
+.nw { white-space: nowrap; }
+td.cell-method { min-width: 150px; }
+.cell-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+td.cell-status { min-width: 120px; }
+.cell-msg { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5;
+  min-width: 160px; max-width: 260px; white-space: normal; }
 td { padding: 11px 18px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 tr:last-child td { border-bottom: 0; }
 tbody tr { transition: background .15s var(--ease); }
@@ -287,6 +293,18 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; m
   .usdt-row.stack .copyline > code { flex-basis: 100%; font-size: 12px; }
   .usdt-row .amt b { font-size: 18px; }
 }
+.usdt-status { display: flex; gap: 12px; align-items: flex-start; margin-top: 12px; padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 9%, transparent); border-radius: var(--r-sm); }
+.usdt-status b { display: block; font-size: 14px; }
+.usdt-status small { display: block; color: var(--text-2); font-size: 12.5px; margin-top: 3px; line-height: 1.55; }
+.usdt-status .spin { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--warn) 30%, transparent); border-top-color: var(--warn);
+  animation: usdt-spin 0.9s linear infinite; }
+@keyframes usdt-spin { to { transform: rotate(360deg); } }
+.txid { font-family: var(--mono); font-size: 12px; word-break: break-all; color: var(--text-2); background: none; padding: 0; border: 0; }
+.txid a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
 /* 總管理：USDT 收款網路 */
 .net-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 14px; align-items: center;
   padding: 11px 20px; border-top: 1px solid var(--line); cursor: pointer; }

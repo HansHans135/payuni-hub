@@ -1,9 +1,10 @@
 {% extends "solo.html" %}{% block title %}{{ bill.product_name }}{% endblock %}
 {% block content %}
+{% set confirming = active and active.method == 'usdt' and active.status == 'pending' %}
 <div class="panel">
   <div class="invoice-head">
     <div class="inline" style="justify-content:space-between"><span class="team">{{ bill.team.name }}</span>
-      <span class="pill {{ bill.status }}">{{ STATUS_LABEL[bill.status] }}</span></div>
+      {% if confirming %}<span class="pill pending">確認中</span>{% else %}<span class="pill {{ bill.status }}">{{ STATUS_LABEL[bill.status] }}</span>{% endif %}</div>
     <h1>{{ bill.product_name }}</h1>
     <div class="amount"><small>NT$</small>{{ bill.amount|money }}</div>
     {% if bill.note %}<p class="dim" style="margin:12px 0 0;white-space:pre-wrap">{{ bill.note }}</p>{% endif %}
@@ -25,9 +26,12 @@
   {% else %}
     {% if active and active.method == 'usdt' %}
       <h2>USDT 付款資訊</h2>
-      {% if active.status == 'pending' %}<div class="flash">已偵測到你的轉帳：{{ active.message or '等待區塊確認' }}，確認後會自動完成，不需要再付一次</div>{% endif %}
+      {% if confirming %}
+      <div class="usdt-status"><span class="spin"></span>
+        <div><b>已收到你的轉帳，確認中</b><small>{{ active.message or '等待區塊確認' }}。完成後這頁會自動更新，不需要再付一次。</small></div></div>
+      {% endif %}
       <div class="usdt-pay">
-        {% if qr %}<div class="usdt-qr">{{ qr|safe }}</div>{% endif %}
+        {% if qr and not confirming %}<div class="usdt-qr">{{ qr|safe }}</div>{% endif %}
         <div class="usdt-rows">
           <div class="usdt-row"><span class="k">網路</span>
             <div class="v"><b class="nw">{{ chain_label(active.chain) }}</b><small>只能用這個網路轉帳，選錯網路款項會遺失</small></div></div>
@@ -39,14 +43,18 @@
             <div class="v copyline"><span class="amt"><b id="uamt">{{ active.crypto_amount|usdt }}</b> USDT</span><button type="button" class="btn sm" data-copy="uamt">複製</button></div></div>
           <div class="usdt-row"><span class="k">折合</span>
             <div class="v"><span class="nw">NT${{ active.total|money }}</span>{% if active.rate %}<small class="nw">1 USDT = {{ active.rate }} TWD</small>{% endif %}</div></div>
+          {% if active.tx_id %}{% set link = tx_url(active.chain, active.tx_id) %}<div class="usdt-row stack"><span class="k">交易 TxID</span>
+            <div class="v"><code class="txid">{% if link %}<a href="{{ link }}" target="_blank" rel="noopener">{{ active.tx_id }}</a>{% else %}{{ active.tx_id }}{% endif %}</code></div></div>{% endif %}
           {% if active.status == 'issued' %}<div class="usdt-row"><span class="k">報價期限</span>
             <div class="v"><span class="mono nw">{{ active.expire_date }}</span><small class="nw" id="cd" data-exp="{{ active.quote_expires_at.isoformat() }}Z"></small></div></div>{% endif %}
         </div>
       </div>
+      {% if not confirming %}
       <div class="flash err" style="margin-top:14px"><span>到帳數量必須<b>完全等於 {{ active.crypto_amount|usdt }} USDT</b>，小數尾數是用來辨識你的付款。從交易所提領時會被扣提領手續費，請自行加上，讓實際到帳是這個數字。</span></div>
-      <div class="inline" style="margin:14px 0 22px"><form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">我已轉帳，重新整理狀態</button></form>
+      {% endif %}
+      <div class="inline" style="margin:14px 0 22px"><form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">{{ '重新整理狀態' if confirming else '我已轉帳，重新整理狀態' }}</button></form>
         <span class="muted" style="font-size:12px">頁面每 30 秒自動更新</span></div>
-      <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款（已轉帳請勿再用其他方式付款，以免重複付款）</div>
+      {% if not confirming %}<div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款（已轉帳請勿再用其他方式付款，以免重複付款）</div>{% endif %}
     {% elif active %}
       <h2>{{ METHODS[active.method][0] if active.method in METHODS else '' }} 繳費資訊</h2>
       {% if active.pay_no %}
@@ -69,7 +77,8 @@
       <div class="flash err">先前取得的{{ METHODS[expired.method][0] }}代碼已於 {{ expired.expire_date }} 逾期失效，請重新選擇付款方式</div>
       {% endif %}
     {% endif %}
-    {% if not ready or not options %}
+    {% if confirming %}
+    {% elif not ready or not options %}
       <p class="dim" style="margin:0">目前無可用的付款方式，請聯絡 {{ bill.team.name }}。</p>
     {% else %}
     <form method="post" action="/pay/{{ bill.token }}/checkout" id="f">
