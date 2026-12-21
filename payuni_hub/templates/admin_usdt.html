@@ -1,0 +1,86 @@
+{% extends "base.html" %}{% block title %}USDT 收款{% endblock %}
+{% block crumb %}<a href="/admin">總管理</a><span class="sep">/</span><b>USDT 收款</b>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>USDT 收款（OKX）</h1><p>收款地址與入帳紀錄都從 OKX API 讀取，依報價的唯一金額自動配對帳單</p></div>
+  <span class="pill {{ 'paid' if ready else 'failed' }}">{{ '可收款' if ready else '未啟用' }}</span></div>
+
+<form method="post" action="/admin/usdt/settings">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid g2">
+  <div class="panel">
+    <div class="panel-head"><div><h2>OKX API</h2><p>OKX → API → 建立 API Key，權限只勾「讀取」，並綁定本伺服器 IP</p></div></div>
+    <div class="panel-body">
+      <div class="field"><label>API Key</label><input type="password" name="okx_api_key" placeholder="{{ '已設定，留空不變更' if secret_set.okx_api_key else '' }}" autocomplete="off"></div>
+      <div class="field"><label>Secret Key</label><input type="password" name="okx_secret" placeholder="{{ '已設定，留空不變更' if secret_set.okx_secret else '' }}" autocomplete="off"></div>
+      <div class="field"><label>Passphrase</label><input type="password" name="okx_passphrase" placeholder="{{ '已設定，留空不變更' if secret_set.okx_passphrase else '' }}" autocomplete="off"></div>
+      <div class="field"><label>API 網域</label><input type="url" name="okx_base_url" value="{{ s.okx_base_url }}" class="mono">
+        <div class="hint">一般為 https://www.okx.com；建議用專用子帳戶的 API Key，收款與主帳戶資金分開</div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><div><h2>匯率與報價</h2><p>付款人選 USDT 時鎖定匯率，在有效時間內付款</p></div></div>
+    <div class="panel-body">
+      <div class="field"><label>匯率來源</label>
+        <select name="okx_rate_source"><option value="okx" {{ 'selected' if s.okx_rate_source == 'okx' }}>OKX 即時報價（閃兌參考價，失敗時改用快捷賣出價）</option>
+          <option value="manual" {{ 'selected' if s.okx_rate_source == 'manual' }}>手動匯率</option></select>
+        <div class="hint">OKX 目前：{% if live %}<b class="mono">1 USDT = {{ live }} TWD</b>{% else %}<span style="color:var(--bad)">{{ live_err }}</span>{% endif %}
+          {% if rate %} · 報價使用：<b class="mono">{{ rate }}</b>（{{ rate_src }}）{% endif %}</div></div>
+      <div class="field"><label>手動匯率（1 USDT = ? TWD）</label><input type="text" name="okx_manual_rate" value="{{ s.okx_manual_rate }}" inputmode="decimal" class="mono" placeholder="例如 32.5">
+        <div class="hint">選 OKX 時作為備援：OKX 取不到或超出下方範圍時改用此匯率；留空則暫停 USDT 付款</div></div>
+      <div class="grid g2">
+        <div class="field"><label>合理範圍下限</label><input type="text" name="okx_rate_min" value="{{ s.okx_rate_min }}" inputmode="decimal" class="mono"></div>
+        <div class="field"><label>合理範圍上限</label><input type="text" name="okx_rate_max" value="{{ s.okx_rate_max }}" inputmode="decimal" class="mono"></div>
+      </div>
+      <div class="field"><label>報價有效時間（分鐘）</label><input type="number" name="okx_quote_minutes" value="{{ s.okx_quote_minutes }}" min="5" max="1440">
+        <div class="hint">逾期後 {{ grace_hours }} 小時內到帳仍會自動配對。各團隊可在團隊設定替 USDT 設定手續費（+N 元或 +N%）作為匯差保護</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>收款網路</h2><p>勾選開放付款人使用的網路。地址需先在 OKX 資金帳戶 → 充值 產生，再按「更新收款地址」</p></div>
+    <span class="muted" style="font-size:12px">{% if s.okx_networks_at %}上次更新 {{ s.okx_networks_at.replace('T', ' ') }} UTC{% endif %}</span></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th style="width:36px"></th><th>網路</th><th>OKX 收款地址</th><th class="num">最低入金</th><th>狀態</th></tr></thead>
+    <tbody>
+    {% for c in chains %}
+      <tr><td><input type="checkbox" name="chain" value="{{ c.chain }}" {{ 'checked' if c.on }} id="ch{{ loop.index }}"></td>
+        <td style="white-space:nowrap"><label for="ch{{ loop.index }}">{{ c.label }}</label><br><span class="mono muted" style="font-size:11.5px">{{ c.chain }}</span></td>
+        <td class="mono dim" style="overflow-wrap:anywhere">{{ c.net.addr if c.net and c.net.addr else '—' }}{% if c.net and c.net.memo %}<br><span class="muted">Memo {{ c.net.memo }}</span>{% endif %}</td>
+        <td class="num mono">{{ c.net.min_dep if c.net else '—' }}</td>
+        <td>{% if not c.net %}<span class="pill plain">未讀取</span>{% elif not c.net.addr %}<span class="pill failed">無地址</span>{% elif not c.net.can_dep %}<span class="pill failed">暫停入金</span>{% else %}<span class="pill paid">可入金</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div style="margin:16px 0 0" class="inline"><button class="btn primary">儲存設定</button></div>
+</form>
+<div class="inline" style="margin:10px 0 28px">
+  <form method="post" action="/admin/usdt/refresh"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm" {{ 'disabled' if not configured }}>測試連線並更新收款地址</button></form>
+  <form method="post" action="/admin/usdt/sync"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm" {{ 'disabled' if not configured }}>立即查詢入帳</button></form>
+  <span class="muted" style="font-size:12px">系統每 20 秒自動查詢一次（有待付款的 USDT 報價時）</span>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>入帳紀錄</h2><p>金額不符（例如付款人被扣了提領手續費）或超過寬限期的入帳不會自動配對，請確認後手動指定帳單或忽略</p></div>
+    <div class="inline" style="flex-shrink:0"><a class="btn sm {{ 'primary' if show != 'all' else 'ghost' }}" href="/admin/usdt">未配對 {{ unmatched }}</a><a class="btn sm {{ 'primary' if show == 'all' else 'ghost' }}" href="/admin/usdt?show=all">全部</a></div></div>
+  {% if deposits %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>時間</th><th>網路</th><th class="num">數量</th><th>TxID / 來源</th><th>OKX 狀態</th><th>配對</th></tr></thead>
+    <tbody>
+    {% for d in deposits %}
+      <tr><td class="mono muted">{{ d.ts|dt }}</td><td>{{ chain_label(d.chain) }}</td><td class="num mono">{{ d.amount|usdt }}</td>
+        <td class="mono dim" style="max-width:260px;overflow-wrap:anywhere">{% set link = tx_url(d.chain, d.tx_id) %}{% if link %}<a href="{{ link }}" target="_blank" rel="noopener">{{ d.tx_id[:18] }}…</a>{% else %}{{ d.tx_id or '—' }}{% endif %}<br><span class="muted">{{ d.from_addr }}</span></td>
+        <td><span class="pill {{ 'paid' if d.state == '2' else 'pending' }}">{{ '入帳成功' if d.state == '2' else '確認中 (' ~ d.state ~ ')' }}</span></td>
+        <td>{% if d.payment %}<a href="/teams/{{ d.payment.bill.team_id }}/bills/{{ d.payment.bill_id }}">{{ d.payment.bill.product_name }}</a>
+          {% else %}<div class="inline" style="flex-wrap:wrap">
+            <form class="inline" method="post" action="/admin/usdt/deposits/{{ d.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="assign">
+              <input type="text" name="bill" placeholder="付款連結或帳單代碼" style="width:180px;height:26px;padding:2px 8px" required><button class="btn sm">配對</button></form>
+            <form method="post" action="/admin/usdt/deposits/{{ d.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ 'unignore' if d.ignored else 'ignore' }}"><button class="btn sm ghost">{{ '取消忽略' if d.ignored else '忽略' }}</button></form>
+          </div>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ '沒有待處理的入帳' if show != 'all' else '尚無入帳紀錄' }}</div>{% endif %}
+</div>
+{% endblock %}

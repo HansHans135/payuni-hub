@@ -14,6 +14,7 @@
     {% if user.is_admin %}
       <div class="side-label">系統</div>
       <a class="nav {{ 'on' if nav == 'admin' }}" href="/admin"><span class="dot"></span>總管理</a>
+      <a class="nav {{ 'on' if nav == 'usdt' }}" href="/admin/usdt"><span class="dot"></span>USDT 收款</a>
       <a class="nav {{ 'on' if nav == 'logs' }}" href="/admin/logs"><span class="dot"></span>平台紀錄</a>
     {% endif %}
     </nav>

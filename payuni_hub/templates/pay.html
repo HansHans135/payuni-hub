@@ -13,15 +13,41 @@
   {% if bill.status == 'paid' %}
     <h2>付款完成</h2>
     <dl class="kv" style="margin-top:14px">
-      {% if paid %}<dt>付款方式</dt><dd>{{ METHODS[paid.method][0] if paid.method in METHODS else '' }}</dd>
-      <dt>實付金額</dt><dd>NT${{ paid.total|money }}</dd>
+      {% if paid %}<dt>付款方式</dt><dd>{{ method_label(paid) }}</dd>
+      {% if paid.method == 'usdt' %}<dt>實付數量</dt><dd class="mono">{{ paid.crypto_amount|usdt }} USDT</dd>
+      {% if paid.tx_id %}<dt>TxID</dt><dd class="mono">{% set link = tx_url(paid.chain, paid.tx_id) %}{% if link %}<a href="{{ link }}" target="_blank" rel="noopener">{{ paid.tx_id }}</a>{% else %}{{ paid.tx_id }}{% endif %}</dd>{% endif %}
+      {% else %}<dt>實付金額</dt><dd>NT${{ paid.total|money }}</dd>{% endif %}
       <dt>訂單編號</dt><dd class="mono">{{ paid.mer_trade_no }}</dd>{% endif %}
       <dt>付款時間</dt><dd class="mono">{{ bill.paid_at|dt }}</dd>
     </dl>
   {% elif bill.status == 'cancelled' %}
     <p class="dim" style="margin:0">此帳單已取消，如有疑問請聯絡 {{ bill.team.name }}。</p>
   {% else %}
-    {% if active %}
+    {% if active and active.method == 'usdt' %}
+      <h2>USDT 付款資訊</h2>
+      {% if active.status == 'pending' %}<div class="flash">已偵測到你的轉帳：{{ active.message or '等待區塊確認' }}，確認後會自動完成，不需要再付一次</div>{% endif %}
+      <div class="usdt-pay">
+        {% if qr %}<div class="usdt-qr">{{ qr|safe }}</div>{% endif %}
+        <div class="usdt-rows">
+          <div class="usdt-row"><span class="k">網路</span>
+            <div class="v"><b class="nw">{{ chain_label(active.chain) }}</b><small>只能用這個網路轉帳，選錯網路款項會遺失</small></div></div>
+          <div class="usdt-row stack"><span class="k">收款地址</span>
+            <div class="v copyline"><code id="ua">{{ active.address }}</code><button type="button" class="btn sm" data-copy="ua">複製</button></div></div>
+          {% if memo %}<div class="usdt-row stack"><span class="k">Memo / Tag（必填）</span>
+            <div class="v copyline"><code id="um">{{ memo }}</code><button type="button" class="btn sm" data-copy="um">複製</button></div></div>{% endif %}
+          <div class="usdt-row"><span class="k">付款數量</span>
+            <div class="v copyline"><span class="amt"><b id="uamt">{{ active.crypto_amount|usdt }}</b> USDT</span><button type="button" class="btn sm" data-copy="uamt">複製</button></div></div>
+          <div class="usdt-row"><span class="k">折合</span>
+            <div class="v"><span class="nw">NT${{ active.total|money }}</span>{% if active.rate %}<small class="nw">1 USDT = {{ active.rate }} TWD</small>{% endif %}</div></div>
+          {% if active.status == 'issued' %}<div class="usdt-row"><span class="k">報價期限</span>
+            <div class="v"><span class="mono nw">{{ active.expire_date }}</span><small class="nw" id="cd" data-exp="{{ active.quote_expires_at.isoformat() }}Z"></small></div></div>{% endif %}
+        </div>
+      </div>
+      <div class="flash err" style="margin-top:14px"><span>到帳數量必須<b>完全等於 {{ active.crypto_amount|usdt }} USDT</b>，小數尾數是用來辨識你的付款。從交易所提領時會被扣提領手續費，請自行加上，讓實際到帳是這個數字。</span></div>
+      <div class="inline" style="margin:14px 0 22px"><form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">我已轉帳，重新整理狀態</button></form>
+        <span class="muted" style="font-size:12px">頁面每 30 秒自動更新</span></div>
+      <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款（已轉帳請勿再用其他方式付款，以免重複付款）</div>
+    {% elif active %}
       <h2>{{ METHODS[active.method][0] if active.method in METHODS else '' }} 繳費資訊</h2>
       {% if active.pay_no %}
       <div class="paycode">
@@ -37,7 +63,11 @@
         <form method="post" action="/pay/{{ bill.token }}/refresh"><button class="btn sm">重新整理狀態</button></form></div>
       <div class="muted" style="font-size:12.5px;margin-bottom:10px">或改用其他方式付款（改用其他方式後請勿再繳上方代碼，以免重複付款）</div>
     {% elif expired %}
+      {% if expired.method == 'usdt' %}
+      <div class="flash err">先前的 USDT 報價已於 {{ expired.expire_date }} 逾期，請重新產生。如果你已經轉帳，請按「已付款？重新查詢狀態」，逾期 24 小時內到帳仍會自動完成</div>
+      {% else %}
       <div class="flash err">先前取得的{{ METHODS[expired.method][0] }}代碼已於 {{ expired.expire_date }} 逾期失效，請重新選擇付款方式</div>
+      {% endif %}
     {% endif %}
     {% if not ready or not options %}
       <p class="dim" style="margin:0">目前無可用的付款方式，請聯絡 {{ bill.team.name }}。</p>
@@ -49,19 +79,39 @@
         <img class="opt-icon{{ ' tile' if o.key in LOGO_TILED }}" src="/static/pay-icons/{{ o.key }}.svg?v={{ STATIC_V }}" alt="" width="40" height="27" loading="lazy">
         <span>{{ o.label }}<br><span class="fee">{{ o.fee_text }}</span></span><span class="tot">NT${{ o.total|money }}</span></label>
       {% endfor %}
-      <div class="field" style="margin-top:14px"><label>Email（選填，用於收取付款通知）</label><input type="email" name="email" placeholder="you@example.com"></div>
+      {% if chains %}
+      <div class="field" id="usdt-chain" style="margin-top:14px"><label>USDT 網路</label>
+        <select name="chain">{% for c in chains %}<option value="{{ c.chain }}">{{ c.label }}</option>{% endfor %}</select>
+        <div class="hint">請選擇你的錢包或交易所支援的網路；TRC20 手續費通常最低</div></div>
+      {% endif %}
+      <div class="field" id="email-field" style="margin-top:14px"><label>Email（選填，用於收取付款通知）</label><input type="email" name="email" placeholder="you@example.com"></div>
       <div class="total-line"><span>應付金額</span><b id="tot">NT${{ options[0].total|money }}</b></div>
-      <button class="btn primary block lg" style="margin-top:14px">前往統一金流付款</button>
+      <button class="btn primary block lg" style="margin-top:14px" id="go">前往統一金流付款</button>
     </form>
     {% if bill.payments %}<form method="post" action="/pay/{{ bill.token }}/refresh" style="margin-top:10px"><button class="btn ghost block sm">已付款？重新查詢狀態</button></form>{% endif %}
     {% endif %}
   {% endif %}
   </div>
 </div>
-<p class="foot-note">金流服務由 統一金流 PAYUNi 提供{% if sandbox %} · <span style="color:var(--warn)">測試模式</span>{% endif %}</p>
+<p class="foot-note">{% if has_payuni %}金流服務由 統一金流 PAYUNi 提供{% if sandbox %} · <span style="color:var(--warn)">測試模式</span>{% endif %}{% endif %}{% if chains and has_payuni %} · {% endif %}{% if chains %}USDT 由 OKX 收款{% endif %}</p>
 <script>
-document.querySelectorAll('input[name=method]').forEach(r => r.addEventListener('change', () => {
+const sync = () => {
+  const r = document.querySelector('input[name=method]:checked'); if (!r) return;
   document.getElementById('tot').textContent = 'NT$' + Number(r.dataset.total).toLocaleString();
-}));
+  const u = r.value === 'usdt', c = document.getElementById('usdt-chain');
+  if (c) c.hidden = !u;
+  document.getElementById('email-field').hidden = u;
+  document.getElementById('go').textContent = u ? '產生 USDT 付款資訊' : '前往統一金流付款';
+};
+document.querySelectorAll('input[name=method]').forEach(r => r.addEventListener('change', sync));
+if (document.getElementById('go')) sync();
+const cd = document.getElementById('cd');
+if (cd) {
+  const exp = new Date(cd.dataset.exp).getTime();
+  const tick = () => { const s = Math.max(0, Math.round((exp - Date.now()) / 1000));
+    cd.textContent = s ? `剩 ${Math.floor(s / 60)} 分 ${String(s % 60).padStart(2, '0')} 秒` : '已逾期，請重新產生'; };
+  tick(); setInterval(tick, 1000);
+}
+{% if active and active.method == 'usdt' %}setTimeout(() => location.reload(), 30000);{% endif %}
 </script>
 {% endblock %}

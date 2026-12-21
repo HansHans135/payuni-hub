@@ -23,6 +23,10 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "user_admin": ("變更管理員權限", "warn"),
     "user_delete": ("刪除使用者", "warn"),
     "team_delete": ("刪除團隊", "bad"),
+    "usdt_refresh": ("更新 OKX 收款地址", "info"),
+    "usdt_unmatched": ("USDT 未配對入帳", "warn"),
+    "usdt_assign": ("USDT 手動配對", "warn"),
+    "usdt_ignore": ("USDT 入帳忽略", "info"),
     # team
     "team_create": ("建立團隊", "info"),
     "team_settings": ("團隊設定變更", "info"),

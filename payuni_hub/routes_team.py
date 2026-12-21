@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import payuni, services
+from . import okx, payuni, services, usdt
 from .audit import audit
 from .db import AuditLog, Bill, Team, TeamMember, User, get_settings
 from .deps import check_csrf, get_db, get_team_for, render, require_user, valid_webhook
@@ -154,18 +154,24 @@ def sync_bill(request: Request, team_id: int, bill_id: int, db: Session = Depend
     if not bill or bill.team_id != team.id:
         raise HTTPException(404)
     n = sync_payments(db, bill)
-    audit(db, "bill_sync", f"向統一金流查詢「{bill.product_name}」{n} 筆交易", request=request, actor=user, team=team,
+    audit(db, "bill_sync", f"查詢「{bill.product_name}」{n} 筆交易狀態", request=request, actor=user, team=team,
           meta={"bill_id": bill.id})
-    return back(f"/teams/{team.id}/bills/{bill.id}", msg=f"已向統一金流查詢 {n} 筆交易")
+    return back(f"/teams/{team.id}/bills/{bill.id}", msg=f"已查詢 {n} 筆交易狀態")
 
 
 def sync_payments(db: Session, bill: Bill) -> int:
+    n = 0
+    if usdt.has_open(db, bill):
+        try:
+            usdt.sync(db)
+        except okx.OkxError as e:
+            services.log.warning("usdt sync failed: %s", e)
+        n += sum(1 for p in bill.payments if p.method == "usdt" and p.status in ("issued", "pending", "expired"))
     cfg = services.payuni_config(db)
     if not cfg.ready:
-        return 0
-    n = 0
+        return n
     for p in bill.payments:
-        if p.status in ("paid", "failed", "cancelled", "expired"):
+        if p.method == "usdt" or p.status in ("paid", "failed", "cancelled", "expired"):
             continue
         try:
             r = payuni.query_trade(cfg, p.mer_trade_no)
@@ -185,7 +191,8 @@ def team_settings(request: Request, team_id: int, db: Session = Depends(get_db),
     team, role = get_team_for(db, team_id, user, need_owner=True)
     return render(request, db, "team_settings.html", {
         "user": user, "team": team, "role": role, "teams": user_teams(db, user),
-        "nav": f"team{team.id}", "methods": payuni.METHODS, "conf": team.methods or {},
+        "nav": f"team{team.id}", "methods": services.ALL_METHODS, "conf": team.methods or {},
+        "usdt_ready": bool(usdt.enabled_chains(db)),
         "members": sorted(team.members, key=lambda m: (m.role != "owner", m.user.display_name)),
     })
 
@@ -211,7 +218,7 @@ async def team_settings_save(request: Request, team_id: int, db: Session = Depen
         return back(url, err="分期期數格式應為 3,6,12")
 
     methods = {}
-    for key, (_label, _p, is_card) in payuni.METHODS.items():
+    for key, (_label, _p, is_card) in services.ALL_METHODS.items():
         enabled = form.get(f"m_{key}") == "on"
         fee_type = str(form.get(f"t_{key}", "fixed"))
         if fee_type not in ("fixed", "percent"):
@@ -314,7 +321,7 @@ def describe_team_changes(team: Team, name: str, webhook: str, inst: str, method
         return f"+{v:g}%" if c.get("fee_type") == "percent" else f"+{v:g} 元"
 
     for key, new in methods.items():
-        label = payuni.METHODS[key][0]
+        label = services.ALL_METHODS[key][0]
         prev = old.get(key) or {}
         if bool(prev.get("enabled")) != new["enabled"]:
             out.append(f"{'啟用' if new['enabled'] else '停用'} {label}")

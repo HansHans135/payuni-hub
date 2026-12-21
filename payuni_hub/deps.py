@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
-from . import payuni
+from . import okx, payuni, services
 from .audit import ACTIONS
 from .db import SessionLocal, Team, TeamMember, User, get_settings
 
@@ -28,8 +28,10 @@ STATUS_LABEL = {
 }
 # 靜態檔版本號（檔案修改時間），避免瀏覽器快取舊的 CSS
 STATIC_V = int(max(f.stat().st_mtime for f in (BASE_DIR / "static").rglob("*") if f.is_file()))
-templates.env.globals.update(STATIC_V=STATIC_V, ACTIONS=ACTIONS, STATUS_LABEL=STATUS_LABEL, METHODS=payuni.METHODS, PAYMENT_TYPE=payuni.PAYMENT_TYPE,
-                             LOGO_TILED=payuni.LOGO_TILED)
+templates.env.globals.update(STATIC_V=STATIC_V, ACTIONS=ACTIONS, STATUS_LABEL=STATUS_LABEL, METHODS=services.ALL_METHODS,
+                             PAYMENT_TYPE=payuni.PAYMENT_TYPE, LOGO_TILED=payuni.LOGO_TILED,
+                             method_label=services.method_label, chain_label=okx.chain_label, tx_url=okx.tx_url)
+templates.env.filters["usdt"] = okx.fmt_micro
 templates.env.filters["money"] = lambda v: f"{int(v or 0):,}"
 TZ = ZoneInfo("Asia/Taipei")
 templates.env.filters["dt"] = (

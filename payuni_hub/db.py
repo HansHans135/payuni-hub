@@ -4,7 +4,7 @@ import os
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import (JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint,
+from sqlalchemy import (JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint,
                         create_engine, select)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
@@ -130,10 +130,39 @@ class Payment(Base):
     expire_date: Mapped[str] = mapped_column(String(30), default="")
     message: Mapped[str] = mapped_column(String(200), default="")
     raw: Mapped[dict] = mapped_column(JSON, default=dict)
+    # USDT (OKX)：鏈、收款地址、應付數量 (百萬分之一 USDT)、鎖定匯率、報價期限、鏈上交易 ID
+    chain: Mapped[str] = mapped_column(String(40), default="")
+    address: Mapped[str] = mapped_column(String(120), default="")
+    crypto_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    rate: Mapped[str] = mapped_column(String(20), default="")
+    quote_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    tx_id: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
 
     bill: Mapped[Bill] = relationship(back_populates="payments")
+
+
+class OkxDeposit(Base):
+    """從 OKX 讀到的 USDT 入帳。payment_id 為空 = 未配對 (金額不符、逾時等)，由總管理員手動處理。"""
+    __tablename__ = "okx_deposits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dep_id: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"), nullable=True,
+                                                   index=True)
+    chain: Mapped[str] = mapped_column(String(40), default="")
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)  # 百萬分之一 USDT
+    tx_id: Mapped[str] = mapped_column(String(120), default="")
+    from_addr: Mapped[str] = mapped_column(String(120), default="")
+    to_addr: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(4), default="")
+    ts: Mapped[datetime] = mapped_column(DateTime, default=now)
+    ignored: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    payment: Mapped["Payment | None"] = relationship()
 
 
 class AuditLog(Base):
@@ -193,6 +222,19 @@ DEFAULTS = {
     "payuni_hash_iv": "",
     "payuni_sandbox": "1",
     "allow_user_create_team": "0",
+    # USDT 收款 (OKX)
+    "okx_api_key": "",
+    "okx_secret": "",
+    "okx_passphrase": "",
+    "okx_base_url": "https://www.okx.com",
+    "okx_chains": "USDT-TRC20,USDT-ERC20,USDT-BSC",
+    "okx_rate_source": "okx",      # okx | manual
+    "okx_manual_rate": "",         # 手動匯率；OKX 取不到或超出範圍時的備援
+    "okx_rate_min": "25",
+    "okx_rate_max": "45",
+    "okx_quote_minutes": "30",
+    "okx_networks": "",            # JSON 快取：{chain: {addr, memo, can_dep, min_dep}}
+    "okx_networks_at": "",
     "session_secret": "",
     "setup_token": "",
 }

@@ -21,7 +21,7 @@
   {% set c = conf.get(key, {}) %}
   <div class="method-row">
     <input type="checkbox" name="m_{{ key }}" {{ 'checked' if c.enabled }} id="m_{{ key }}">
-    <label for="m_{{ key }}" class="check">{{ label }}{% if key == 'credit_inst' %}<input type="text" name="inst_periods" value="{{ team.inst_periods }}" style="width:110px;height:26px;margin-left:8px;padding:2px 8px" title="分期期數">{% endif %}</label>
+    <label for="m_{{ key }}" class="check">{{ label }}{% if key == 'usdt' %}<span class="muted" style="font-size:12px;margin-left:8px">{{ 'OKX 收款，手續費可當作匯差保護' if usdt_ready else '總管理員尚未設定 OKX，付款頁不會顯示' }}</span>{% endif %}{% if key == 'credit_inst' %}<input type="text" name="inst_periods" value="{{ team.inst_periods }}" style="width:110px;height:26px;margin-left:8px;padding:2px 8px" title="分期期數">{% endif %}</label>
     {% if is_card %}
       <span class="lock">信用卡不可加收</span><span class="lock">—</span>
     {% else %}

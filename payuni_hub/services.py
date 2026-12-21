@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy.orm import Session
 
-from . import payuni
+from . import okx, payuni
 from .db import Bill, Payment, Team, get_settings, now
 
 log = logging.getLogger("payuni-hub")
@@ -26,10 +26,20 @@ def payuni_config(db: Session) -> payuni.PayuniConfig:
 
 
 # ── 付款方式與手續費 ─────────────────────────────────────────
+# PAYUNi 付款方式 + USDT (OKX)；key -> (顯示名稱, UPP 參數, 是否為信用卡類)
+ALL_METHODS: dict[str, tuple[str, dict, bool]] = {**payuni.METHODS, "usdt": ("USDT 虛擬貨幣", {}, False)}
+
+
+def method_label(pay: Payment) -> str:
+    if pay.method == "usdt":
+        return f"USDT {okx.chain_label(pay.chain)}" if pay.chain else "USDT"
+    return ALL_METHODS.get(pay.method, (pay.method,))[0]
+
+
 def method_options(team: Team, amount: int) -> list[dict]:
     """回傳團隊啟用的付款方式，含手續費與應付總額。信用卡類一律不加收。"""
     out = []
-    for key, (label, _params, is_card) in payuni.METHODS.items():
+    for key, (label, _params, is_card) in ALL_METHODS.items():
         conf = (team.methods or {}).get(key) or {}
         if not conf.get("enabled"):
             continue
@@ -106,21 +116,38 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
             pay.status = "mismatch"
             new_status = "mismatch"
 
+    if new_status == "failed" and not pay.message:
+        pay.message = str(data.get("Status", ""))[:200]
+    received = f"收到 {data.get('TradeAmt')}"
+    return transition(db, pay, prev_status, new_status, f"統一金流 ({source})", mismatch_detail=received)
+
+
+def amount_text(pay: Payment) -> str:
+    if pay.method == "usdt" and pay.crypto_amount is not None:
+        return f"{okx.fmt_micro(pay.crypto_amount)} USDT（≈NT${pay.total:,}）"
+    return f"NT${pay.total:,}"
+
+
+def transition(db: Session, pay: Payment, prev_status: str, new_status: str, actor_label: str,
+               mismatch_detail: str = "", meta: dict | None = None) -> Payment:
+    """付款狀態改變後的共用處理：寫紀錄、偵測重複/取消後付款、更新帳單、Discord 通知。呼叫前 pay.status 已設定。"""
     bill = pay.bill
+    label = method_label(pay)
+    meta = {"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "trade_no": pay.trade_no,
+            **({"tx_id": pay.tx_id} if pay.tx_id else {}), **(meta or {})}
     if new_status != prev_status and new_status in ("issued", "paid", "failed", "mismatch", "cancelled", "expired"):
         from .audit import audit
-        label = payuni.METHODS.get(pay.method, (pay.method,))[0]
         detail = {
             "issued": f"{label} 取號成功 {pay.bank_type} {pay.pay_no}".rstrip(),
-            "paid": f"{label} 付款成功 NT${pay.total:,}",
-            "failed": f"{label} 付款失敗：{pay.message or data.get('Status', '')}",
-            "mismatch": f"金額不符：應付 {pay.total}，收到 {data.get('TradeAmt')}",
+            "paid": f"{label} 付款成功 {amount_text(pay)}",
+            "failed": f"{label} 付款失敗：{pay.message}",
+            "mismatch": f"金額不符：應付 {pay.total}，{mismatch_detail}",
             "cancelled": f"{label} 付款取消",
             "expired": f"{label} 交易逾期",
         }[new_status]
         action = {"cancelled": "payment_failed", "expired": "payment_failed"}.get(new_status, f"payment_{new_status}")
-        audit(db, action, f"「{bill.product_name}」{detail}", actor_label=f"統一金流 ({source})", team=bill.team,
-              meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "trade_no": pay.trade_no}, commit=False)
+        audit(db, action, f"「{bill.product_name}」{detail}", actor_label=actor_label, team=bill.team, meta=meta,
+              commit=False)
     just_paid = False
     anomaly = ""
     if new_status == "paid" and prev_status != "paid":
@@ -133,15 +160,13 @@ def apply_result(db: Session, data: dict, source: str) -> Payment | None:
         from .audit import audit
         msg = {"duplicate": "帳單已由其它交易付清，此筆為重複付款",
                "after_cancel": "帳單已取消，仍收到此筆付款"}[anomaly]
-        audit(db, "payment_anomaly", f"「{bill.product_name}」{msg}（{pay.mer_trade_no}，NT${pay.total:,}），請確認是否退款",
-              actor_label=f"統一金流 ({source})", team=bill.team,
-              meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "trade_no": pay.trade_no,
-                    "anomaly": anomaly}, commit=False)
+        audit(db, "payment_anomaly", f"「{bill.product_name}」{msg}（{pay.mer_trade_no}，{amount_text(pay)}），請確認是否退款",
+              actor_label=actor_label, team=bill.team, meta={**meta, "anomaly": anomaly}, commit=False)
     if new_status == "paid" and bill.status != "paid":
         bill.status = "paid"  # 款項已實際入帳，取消的帳單也改為已付款，避免漏帳
         bill.paid_at = now()
         just_paid = True
-    elif new_status == "issued" and bill.status == "unpaid":
+    elif new_status in ("issued", "pending") and bill.status == "unpaid":
         bill.status = "issued"
     db.commit()
 
@@ -205,8 +230,9 @@ def expire_stale(db: Session, bill: Bill) -> bool:
             pay.status = "expired"
             changed = True
             from .audit import audit
-            label = payuni.METHODS.get(pay.method, (pay.method,))[0]
-            audit(db, "payment_failed", f"「{bill.product_name}」{label} 繳費期限 {pay.expire_date} 已過，代碼失效",
+            label = method_label(pay)
+            what = "報價失效" if pay.method == "usdt" else "代碼失效"
+            audit(db, "payment_failed", f"「{bill.product_name}」{label} 繳費期限 {pay.expire_date} 已過，{what}",
                   actor_label="系統", team=bill.team,
                   meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no}, commit=False)
     if changed:
@@ -238,12 +264,17 @@ def notify_discord(db: Session, bill: Bill, pay: Payment | None, event: str) -> 
         {"name": "金額", "value": f"NT${bill.amount:,}", "inline": True},
     ]
     if pay:
-        label = payuni.METHODS.get(pay.method, (pay.method,))[0]
+        paid_text = (f"{okx.fmt_micro(pay.crypto_amount)} USDT（≈NT${pay.total:,}，匯率 {pay.rate}）"
+                     if pay.method == "usdt" else f"NT${pay.total:,}（手續費 {pay.fee}）")
         fields += [
-            {"name": "付款方式", "value": label, "inline": True},
-            {"name": "實付", "value": f"NT${pay.total:,}（手續費 {pay.fee}）", "inline": True},
+            {"name": "付款方式", "value": method_label(pay), "inline": True},
+            {"name": "實付", "value": paid_text, "inline": True},
             {"name": "訂單編號", "value": pay.mer_trade_no, "inline": True},
         ]
+        if pay.tx_id:
+            link = okx.tx_url(pay.chain, pay.tx_id)
+            fields.append({"name": "TxID", "value": f"[{pay.tx_id[:16]}…]({link})" if link else pay.tx_id,
+                           "inline": False})
         if event == "issued" and pay.pay_no:
             fields.append({"name": "繳費資訊", "value": f"{pay.bank_type} {pay.pay_no}".strip(), "inline": False})
     payload = {"embeds": [{

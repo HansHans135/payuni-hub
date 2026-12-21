@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import routes_admin, routes_pay, routes_team
+from . import routes_admin, routes_pay, routes_team, usdt
 from .audit import audit
 from .db import SessionLocal, User, get_settings, init_db, now, set_settings
 from .deps import (BASE_DIR, SESSION_COOKIE, LoginRequired, check_csrf, current_user, get_db, read_session,
@@ -45,7 +45,9 @@ def bootstrap() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     bootstrap()
+    usdt.start_poller()
     yield
+    usdt.stop_poller()
 
 
 app = FastAPI(title="PAYUNi Hub", lifespan=lifespan, docs_url=None, redoc_url=None)
