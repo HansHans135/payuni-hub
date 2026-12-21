@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 from datetime import timezone
 from zoneinfo import ZoneInfo
 import secrets
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.templating import Jinja2Templates
@@ -127,14 +130,46 @@ def check_csrf(request: Request, db: Session, token: str) -> None:
         raise HTTPException(400, "表單已過期，請重新整理後再試")
 
 
+# ── 提示訊息 ───────────────────────────────────────────────
+# 轉址時把訊息放在網址 (?msg= / ?err=)，並附上綁定路徑的 HMAC 簽章 (fs)。
+# 沒有正確簽章的訊息不顯示，避免有人在真的付款連結後面加上「改匯款到 XXX」之類的假訊息。
+def flash_sig(path: str, msg: str, err: str, db: Session | None = None) -> str:
+    if db is None:
+        with SessionLocal() as own:
+            secret = get_settings(own)["session_secret"]
+    else:
+        secret = get_settings(db)["session_secret"]
+    mac = hmac.new(("flash:" + secret).encode(), f"{path}\x00{msg}\x00{err}".encode(), hashlib.sha256)
+    return mac.hexdigest()[:32]
+
+
+def flash_url(url: str, msg: str = "", err: str = "") -> str:
+    if not msg and not err:
+        return url
+    q = {k: v for k, v in (("msg", msg), ("err", err)) if v}
+    q["fs"] = flash_sig(urlsplit(url).path, msg, err)
+    return f"{url}{'&' if '?' in url else '?'}{urlencode(q)}"
+
+
+def read_flash(request: Request, db: Session) -> tuple[str | None, str | None]:
+    qp = request.query_params
+    msg, err = qp.get("msg") or "", qp.get("err") or ""
+    if not msg and not err:
+        return None, None
+    if not secrets.compare_digest(flash_sig(request.url.path, msg, err, db), qp.get("fs") or ""):
+        return None, None
+    return msg or None, err or None
+
+
 def render(request: Request, db: Session, name: str, ctx: dict | None = None, status_code: int = 200):
     s = get_settings(db)
+    flash, error = read_flash(request, db)
     base = {
         "request": request,
         "site_name": s["site_name"],
         "csrf": csrf_token(request, db),
-        "flash": request.query_params.get("msg"),
-        "error": request.query_params.get("err"),
+        "flash": flash,
+        "error": error,
     }
     base.update(ctx or {})
     return templates.TemplateResponse(request, name, base, status_code=status_code)

@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session
 from . import routes_admin, routes_api, routes_pay, routes_team, usdt
 from .audit import audit
 from .db import SessionLocal, User, get_settings, init_db, now, set_settings
-from .deps import (BASE_DIR, SESSION_COOKIE, LoginRequired, check_csrf, current_user, get_db, read_session,
-                   render, write_session)
+from .deps import (BASE_DIR, SESSION_COOKIE, LoginRequired, check_csrf, current_user, flash_url, get_db,
+                   read_session, render, write_session)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("payuni-hub")
@@ -121,7 +121,7 @@ def setup_save(request: Request, db: Session = Depends(get_db), setup_token: str
     if has_users(db):
         return RedirectResponse("/", status_code=303)
     if not secrets.compare_digest(setup_token.strip(), get_settings(db)["setup_token"]):
-        return RedirectResponse("/setup?err=Setup Token 錯誤，請查看伺服器啟動日誌", status_code=303)
+        return RedirectResponse(flash_url("/setup", err="Setup Token 錯誤，請查看伺服器啟動日誌"), status_code=303)
     set_settings(db, {
         "base_url": base_url.strip().rstrip("/"),
         "discord_client_id": discord_client_id.strip(),
@@ -129,7 +129,7 @@ def setup_save(request: Request, db: Session = Depends(get_db), setup_token: str
         "site_name": site_name.strip() or "PAYUNi Hub",
     })
     audit(db, "setup", f"完成初始設定，對外網址 {base_url.strip()}", request=request, actor_label="(setup)")
-    resp = RedirectResponse("/login?msg=設定完成，請用 Discord 登入，第一位登入者將成為總管理員", status_code=303)
+    resp = RedirectResponse(flash_url("/login", msg="設定完成，請用 Discord 登入，第一位登入者將成為總管理員"), status_code=303)
     # 記住是誰完成 setup，避免別人搶先登入成為管理員
     sess = read_session(request, db)
     sess["setup_ok"] = True
@@ -164,7 +164,7 @@ def auth_discord(request: Request, db: Session = Depends(get_db)):
 def auth_callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
     sess = read_session(request, db)
     if not code or not state or not secrets.compare_digest(state, sess.get("oauth_state", "")):
-        return RedirectResponse("/login?err=登入驗證失敗，請重試", status_code=303)
+        return RedirectResponse(flash_url("/login", err="登入驗證失敗，請重試"), status_code=303)
     s = get_settings(db)
     try:
         tok = httpx.post(DISCORD_TOKEN, data={
@@ -176,7 +176,7 @@ def auth_callback(request: Request, code: str = "", state: str = "", db: Session
     except Exception as e:  # noqa: BLE001
         log.warning("discord oauth failed: %s", e)
         audit(db, "login_failed", f"Discord OAuth 失敗：{type(e).__name__}", request=request, actor_label="")
-        return RedirectResponse("/login?err=Discord 登入失敗，請確認 OAuth 設定", status_code=303)
+        return RedirectResponse(flash_url("/login", err="Discord 登入失敗，請確認 OAuth 設定"), status_code=303)
 
     discord_id = str(me["id"])
     discord_name = me.get("global_name") or me.get("username") or discord_id
@@ -185,14 +185,15 @@ def auth_callback(request: Request, code: str = "", state: str = "", db: Session
     if first and not sess.get("setup_ok"):
         audit(db, "login_denied", f"{discord_name} ({discord_id}) 嘗試以第一位使用者登入，但不是完成初始設定的瀏覽器",
               request=request, actor_label=discord_name, meta={"discord_id": discord_id})
-        return RedirectResponse("/login?err=請使用完成初始設定的瀏覽器登入", status_code=303)
+        return RedirectResponse(flash_url("/login", err="請使用完成初始設定的瀏覽器登入"), status_code=303)
     if not user and not first:
         # 未被預先加入的帳號：不建立使用者，只留紀錄
         audit(db, "login_denied", f"{discord_name} ({discord_id}) 未被加入任何團隊或使用者名單",
               request=request, actor_label=discord_name,
               meta={"discord_id": discord_id, "username": me.get("username")})
         return RedirectResponse(
-            f"/login?err=此 Discord 帳號尚未被加入，請將你的 Discord ID {discord_id} 提供給團隊管理員", status_code=303)
+            flash_url("/login", err=f"此 Discord 帳號尚未被加入，請將你的 Discord ID {discord_id} 提供給團隊管理員"),
+            status_code=303)
     if not user:
         user = User(discord_id=discord_id, is_admin=True)
         db.add(user)
@@ -206,7 +207,7 @@ def auth_callback(request: Request, code: str = "", state: str = "", db: Session
     audit(db, "login", f"{user.username} 登入" + ("（第一位使用者，成為總管理員）" if first else ""),
           request=request, actor=user)
 
-    resp = RedirectResponse("/admin?msg=歡迎，你是總管理員。請先設定統一金流金鑰" if first else "/", status_code=303)
+    resp = RedirectResponse(flash_url("/admin", msg="歡迎，你是總管理員。請先設定統一金流金鑰") if first else "/", status_code=303)
     write_session(resp, db, {"uid": user.id, "did": user.discord_id, "csrf": secrets.token_urlsafe(16)})
     return resp
 

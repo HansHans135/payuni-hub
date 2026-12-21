@@ -2,24 +2,68 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
-from urllib.parse import urlencode
+from collections import deque
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import segno
 
 from . import apihooks, okx, payuni, services, usdt
 from .audit import audit
-from .db import Bill, Payment, get_settings
-from .deps import get_db, render
+from .db import Bill, Payment, get_settings, now
+from .deps import flash_url, get_db, render
 from .routes_team import sync_payments
 
 router = APIRouter()
 log = logging.getLogger("payuni-hub")
 _last_sync: dict[str, float] = {}
+
+# ── 付款頁防濫用 ────────────────────────────────────────────
+# 付款頁不需登入，沒有限制時任何拿到連結的人都能無限建立付款紀錄 / USDT 報價：
+# 資料庫與紀錄膨脹、Discord 與 API 通知洗版，USDT 唯一尾數也會被佔滿 (每個價位每條鏈只有 4,950 個)。
+CHECKOUT_WINDOW = timedelta(minutes=10)
+CHECKOUT_PER_BILL = 10           # 每張帳單每 10 分鐘最多建立幾筆付款
+CHECKOUT_PER_IP = 30             # 每個 IP 每 10 分鐘最多建立幾筆付款 (跨帳單)
+USDT_QUOTES_PER_BILL = 10        # 每張帳單在寬限期 (24 小時) 內最多產生幾筆 USDT 報價
+TOO_MANY = "操作太頻繁，請稍後再試"
+_ip_hits: dict[str, deque] = {}
+_ip_lock = threading.Lock()
+
+
+def ip_allowed(ip: str) -> bool:
+    """滑動視窗計數；只在真的要建立付款時呼叫。"""
+    cutoff = time.time() - CHECKOUT_WINDOW.total_seconds()
+    with _ip_lock:
+        if len(_ip_hits) > 10_000:  # 清掉已過期的 IP，避免字典無限成長
+            for k in [k for k, q in _ip_hits.items() if not q or q[-1] < cutoff]:
+                del _ip_hits[k]
+        q = _ip_hits.setdefault(ip, deque())
+        while q and q[0] < cutoff:
+            q.popleft()
+        if len(q) >= CHECKOUT_PER_IP:
+            return False
+        q.append(time.time())
+        return True
+
+
+def recent_payments(db: Session, bill: Bill, since, method: str | None = None) -> int:
+    stmt = select(func.count(Payment.id)).where(Payment.bill_id == bill.id, Payment.created_at > since)
+    if method:
+        stmt = stmt.where(Payment.method == method)
+    return db.scalar(stmt) or 0
+
+
+def reusable_quote(bill: Bill, chain: str) -> Payment | None:
+    """同一張帳單、同一條鏈還在有效期內的報價直接沿用，不重新產生。"""
+    current = now()
+    return next((p for p in bill.payments if p.method == "usdt" and p.chain == chain and p.status == "issued"
+                 and p.quote_expires_at and p.quote_expires_at > current), None)
 
 
 def get_bill(db: Session, token: str) -> Bill:
@@ -73,13 +117,20 @@ def checkout(request: Request, token: str, method: str = Form(...), email: str =
     options, _chains = available_options(db, bill)
     opt = next((o for o in options if o["key"] == method), None)
     if not opt:
-        return RedirectResponse(f"/pay/{token}?err=此付款方式目前無法使用", status_code=303)
+        return RedirectResponse(flash_url(f"/pay/{token}", err="此付款方式目前無法使用"), status_code=303)
+    if method == "usdt" and reusable_quote(bill, chain):
+        return RedirectResponse(f"/pay/{token}", status_code=303)
+    too_many = (recent_payments(db, bill, now() - CHECKOUT_WINDOW) >= CHECKOUT_PER_BILL
+                or (method == "usdt" and recent_payments(db, bill, now() - usdt.GRACE, "usdt") >= USDT_QUOTES_PER_BILL))
+    if too_many or not ip_allowed(request.client.host if request.client else ""):
+        log.warning("checkout rate limited: bill=%s ip=%s", bill.id, request.client.host if request.client else "")
+        return RedirectResponse(flash_url(f"/pay/{token}", err=TOO_MANY), status_code=303)
 
     if method == "usdt":
         try:
             pay = usdt.create_quote(db, bill, opt, chain)
         except okx.OkxError as e:
-            return RedirectResponse(f"/pay/{token}?" + urlencode({"err": str(e)}), status_code=303)
+            return RedirectResponse(flash_url(f"/pay/{token}", err=str(e)), status_code=303)
         audit(db, "checkout", f"付款人以 USDT {okx.chain_label(pay.chain)} 付款「{bill.product_name}」"
               f"NT${pay.total:,}（手續費 {pay.fee}）→ {okx.fmt_micro(pay.crypto_amount)} USDT，"
               f"匯率 {pay.rate}，有效至 {pay.expire_date}",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -10,17 +11,16 @@ from sqlalchemy.orm import Session
 from . import okx, payuni, services, usdt
 from .audit import audit
 from .db import AuditLog, Bill, Team, TeamMember, User, get_settings
-from .deps import check_csrf, get_db, get_team_for, render, require_user, valid_webhook
+from .deps import check_csrf, flash_url, get_db, get_team_for, render, require_user, valid_webhook
 
 router = APIRouter()
 DISCORD_ID_RE = re.compile(r"^\d{15,21}$")
 PER_PAGE = 50
+MAX_FIXED_FEE = 100_000
 
 
 def back(url: str, msg: str = "", err: str = "") -> RedirectResponse:
-    from urllib.parse import urlencode
-    q = urlencode({k: v for k, v in (("msg", msg), ("err", err)) if v})
-    return RedirectResponse(f"{url}?{q}" if q else url, status_code=303)
+    return RedirectResponse(flash_url(url, msg, err), status_code=303)
 
 
 def can_create_team(db: Session, user: User) -> bool:
@@ -225,11 +225,16 @@ async def team_settings_save(request: Request, team_id: int, db: Session = Depen
         if fee_type not in ("fixed", "percent"):
             fee_type = "fixed"
         try:
-            fee_value = max(0.0, float(form.get(f"v_{key}") or 0))
+            fee_value = float(form.get(f"v_{key}") or 0)
         except ValueError:
             return back(url, err="手續費必須是數字")
+        if not math.isfinite(fee_value):  # inf / nan 會讓付款頁計算手續費時當掉
+            return back(url, err="手續費必須是數字")
+        fee_value = max(0.0, fee_value)
         if fee_type == "percent" and fee_value > 100:
             return back(url, err="百分比手續費不可超過 100%")
+        if fee_type == "fixed" and fee_value > MAX_FIXED_FEE:
+            return back(url, err=f"固定手續費不可超過 {MAX_FIXED_FEE:,} 元")
         if is_card:  # 信用卡類不得向消費者加收手續費
             fee_type, fee_value = "fixed", 0
         methods[key] = {"enabled": enabled, "fee_type": fee_type, "fee_value": fee_value}

@@ -54,7 +54,7 @@ def calc_fee(amount: int, fee_type: str, value) -> int:
         v = float(value or 0)
     except (TypeError, ValueError):
         return 0
-    if v <= 0:
+    if not math.isfinite(v) or v <= 0:  # 舊資料可能存了 inf / nan
         return 0
     if fee_type == "percent":
         return int(math.ceil(amount * v / 100))

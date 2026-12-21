@@ -12,7 +12,7 @@ import threading
 import time
 from datetime import datetime
 from typing import Callable
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy.orm import Session
@@ -95,17 +95,43 @@ def valid_notify_url(url: str) -> bool:
     return parts.scheme == "https" and bool(parts.hostname) and not parts.username and not parts.password
 
 
-def is_public_host(host: str) -> bool:
-    """擋掉內網 / 本機位址，避免通知網址被拿來打伺服器內部服務 (SSRF)。"""
+def public_ip(host: str) -> str | None:
+    """解析主機並回傳一個可連線的公開 IP；任一解析結果是內網 / 本機位址就回傳 None (SSRF 防護)。"""
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        return False
+        return None
+    ips = []
     for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
+        ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
         if not ip.is_global or ip.is_multicast:
-            return False
-    return bool(infos)
+            return None
+        ips.append(ip)
+    return str(ips[0]) if ips else None
+
+
+def is_public_host(host: str) -> bool:
+    return public_ip(host) is not None
+
+
+def pinned_url(url: str, ip: str) -> str:
+    """把網址的主機換成已檢查過的 IP，連線時就不會再查一次 DNS (避免 DNS rebinding 繞過檢查)。"""
+    parts = urlsplit(url)
+    netloc = f"[{ip}]" if ":" in ip else ip
+    if parts.port:
+        netloc += f":{parts.port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+
+
+def post_pinned(url: str, content: bytes, headers: dict, host: str, ip: str) -> httpx.Response:
+    """連到固定的 IP，但 Host 與 TLS SNI / 憑證驗證仍用原本的主機名稱。每次用新的連線，不共用連線池。"""
+    parts = urlsplit(url)
+    host_header = host + (f":{parts.port}" if parts.port else "")
+    with httpx.Client(timeout=TIMEOUT, follow_redirects=False, trust_env=False) as client:
+        return client.post(pinned_url(url, ip), content=content, headers={**headers, "Host": host_header},
+                           extensions={"sni_hostname": host})
 
 
 # ── 帳單 JSON ──────────────────────────────────────────────
@@ -216,7 +242,8 @@ def deliver(delivery_id: int) -> None:
 
 def attempt(secret: str, d: WebhookDelivery) -> tuple[bool, int | None, str]:
     host = urlsplit(d.url).hostname or ""
-    if not is_public_host(host):
+    ip = public_ip(host)
+    if not ip:
         return False, None, "目標主機不是公開網路位址"
     ts = str(int(time.time()))
     headers = {
@@ -228,7 +255,7 @@ def attempt(secret: str, d: WebhookDelivery) -> tuple[bool, int | None, str]:
         SIGNATURE_HEADER: sign(secret, ts, d.body),
     }
     try:
-        r = httpx.post(d.url, content=d.body.encode(), headers=headers, timeout=TIMEOUT, follow_redirects=False)
+        r = post_pinned(d.url, d.body.encode(), headers, host, ip)
     except Exception as e:  # noqa: BLE001
         log.warning("api webhook %s failed: %s", d.event_id, e)
         return False, None, type(e).__name__
