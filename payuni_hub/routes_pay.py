@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import segno
 
-from . import okx, payuni, services, usdt
+from . import apihooks, okx, payuni, services, usdt
 from .audit import audit
 from .db import Bill, Payment, get_settings
 from .deps import get_db, render
@@ -86,6 +86,7 @@ def checkout(request: Request, token: str, method: str = Form(...), email: str =
               request=request, actor_label="付款人", team=bill.team,
               meta={"bill_id": bill.id, "mer_trade_no": pay.mer_trade_no, "chain": pay.chain})
         services.notify_discord(db, bill, pay, "issued")
+        apihooks.notify(db, bill, "bill.issued", {"trade_no": pay.mer_trade_no})
         return RedirectResponse(f"/pay/{token}", status_code=303)
 
     cfg = services.payuni_config(db)

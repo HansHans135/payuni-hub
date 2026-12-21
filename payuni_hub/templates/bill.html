@@ -17,7 +17,11 @@
   <div class="panel-head"><h2>資訊</h2></div>
   <div class="panel-body"><dl class="kv">
     <dt>統一金流商品名</dt><dd><code>{{ team.name }}-{{ bill.product_name }}</code></dd>
-    <dt>建立者</dt><dd>{{ bill.creator.display_name if bill.creator else '—' }}</dd>
+    <dt>建立者</dt><dd>{% if bill.source == 'api' %}API{% else %}{{ bill.creator.display_name if bill.creator else '—' }}{% endif %}</dd>
+    <dt>帳單 ID</dt><dd><code>{{ bill.token }}</code></dd>
+    {% if bill.order_id %}<dt>訂單編號</dt><dd><code>{{ bill.order_id }}</code></dd>{% endif %}
+    {% if bill.notify_url %}<dt>API 通知網址</dt><dd class="mono dim">{{ bill.notify_url }}</dd>{% endif %}
+    {% if bill.extra %}<dt>Metadata</dt><dd class="mono dim">{{ bill.extra|tojson }}</dd>{% endif %}
     <dt>建立時間</dt><dd class="mono">{{ bill.created_at|dt }}</dd>
     {% if bill.paid_at %}<dt>付款時間</dt><dd class="mono">{{ bill.paid_at|dt }}</dd>{% endif %}
     <dt>Webhook</dt><dd class="dim">{{ '個別設定' if bill.webhook_url else ('團隊預設' if team.webhook_url else '未設定') }}</dd>

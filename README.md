@@ -52,6 +52,13 @@ python3 app.py
 - **未配對入帳**：數量不符（例如付款人被扣了提領手續費）或超過寬限期的入帳會列在「USDT 收款」頁，由總管理員手動指定帳單或忽略
 - 重複付款、取消後付款沿用原本的異常偵測與 Discord 警告；退款需自行在 OKX 處理
 
+## 對外 API
+完整文件在平台上：`{對外網址}/docs/api`（公開頁面，側邊欄「API 文件」）。
+- 團隊擁有者到 **團隊 → API** 產生金鑰（`Authorization: Bearer phk_…`，只存 SHA-256，明文只顯示一次）
+- `POST /api/v1/bills` 建立、`GET /api/v1/bills/{id}` 查詢（`?refresh=true` 先向金流查詢）、`GET /api/v1/bills` 列出、`POST /api/v1/bills/{id}/cancel` 取消
+- `order_id` 團隊內唯一，重複建立回 409，可避免重試時重複開單
+- 狀態通知：帳單取號 / 付款 / 取消 / 異常入帳時 POST JSON 到團隊通知網址（或帳單 `notify_url`），`X-Hub-Signature: sha256=HMAC_SHA256(whsec, "{timestamp}.{body}")`；非 2xx 在 10 秒、1、5、30 分後重試，只送公開 https 位址
+
 ## 測試
 ```bash
 .venv/bin/pip install pytest && .venv/bin/python -m pytest tests

@@ -7,12 +7,15 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import Depends, FastAPI, Form, Request
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import routes_admin, routes_pay, routes_team, usdt
+from . import routes_admin, routes_api, routes_pay, routes_team, usdt
 from .audit import audit
 from .db import SessionLocal, User, get_settings, init_db, now, set_settings
 from .deps import (BASE_DIR, SESSION_COOKIE, LoginRequired, check_csrf, current_user, get_db, read_session,
@@ -55,6 +58,35 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.include_router(routes_team.router)
 app.include_router(routes_admin.router)
 app.include_router(routes_pay.router)
+app.include_router(routes_api.router)
+
+
+def is_api(request: Request) -> bool:
+    return request.url.path.startswith("/api/")
+
+
+@app.exception_handler(routes_api.ApiError)
+async def _api_error(_request: Request, exc: routes_api.ApiError):
+    return routes_api.api_error_response(exc.status, exc.code, exc.message, **exc.extra)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(request: Request, exc: RequestValidationError):
+    if not is_api(request):
+        return await request_validation_exception_handler(request, exc)
+    errs = exc.errors()
+    first = errs[0] if errs else {}
+    loc = [str(x) for x in first.get("loc", []) if x not in ("body", "query", "path")]
+    return routes_api.api_error_response(422, "invalid_request", f"{'.'.join(loc) or '請求'}：{first.get('msg', '格式錯誤')}",
+                                         param=".".join(loc) or None)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, exc: StarletteHTTPException):
+    if not is_api(request):
+        return await http_exception_handler(request, exc)
+    code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "error")
+    return routes_api.api_error_response(exc.status_code, code, str(exc.detail))
 
 
 @app.exception_handler(LoginRequired)

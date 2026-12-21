@@ -43,6 +43,9 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "payment_failed": ("付款失敗", "bad"),
     "payment_mismatch": ("金額不符", "bad"),
     "payment_anomaly": ("付款異常", "bad"),
+    "api_key": ("API 金鑰變更", "warn"),
+    "api_webhook": ("API 通知設定", "info"),
+    "api_webhook_failed": ("API 通知失敗", "bad"),
 }
 
 

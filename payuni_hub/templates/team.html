@@ -24,7 +24,7 @@
           <td>{{ b.product_name }}</td>
           <td class="num">NT${{ b.amount|money }}</td>
           <td><span class="pill {{ b.status }}">{{ STATUS_LABEL[b.status] }}</span></td>
-          <td class="dim">{{ b.creator.display_name if b.creator else '—' }}</td>
+          <td class="dim">{% if b.source == 'api' %}<span class="pill plain">API</span>{% else %}{{ b.creator.display_name if b.creator else '—' }}{% endif %}</td>
           <td class="muted mono">{{ b.created_at|dt }}</td>
         </tr>
       {% endfor %}

@@ -1,0 +1,368 @@
+{% extends layout %}{% block title %}API 文件{% endblock %}
+{% block crumb %}<b>API 文件</b>{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>API 文件</h1><p>用 REST API 建立、查詢、取消帳單，並以 HMAC-SHA256 簽章的 Webhook 接收付款狀態</p></div><span class="pill plain mono">v1</span></div>
+<div class="docs">
+<nav class="docs-toc">
+  <div class="side-label">開始</div>
+  <a href="#overview">概覽</a>
+  <a href="#auth">驗證</a>
+  <a href="#errors">錯誤</a>
+  <a href="#flow">建議串接流程</a>
+  <div class="side-label">帳單</div>
+  <a href="#bill-object">帳單物件</a>
+  <a href="#create">建立帳單</a>
+  <a href="#retrieve">查詢帳單</a>
+  <a href="#list">列出帳單</a>
+  <a href="#cancel">取消帳單</a>
+  <div class="side-label">Webhook</div>
+  <a href="#webhook">接收通知</a>
+  <a href="#events">事件類型</a>
+  <a href="#verify">驗證簽章</a>
+  <a href="#retries">重試與去重</a>
+</nav>
+
+<div class="docs-body">
+<section id="overview">
+  <h2>概覽</h2>
+  <p>API 位址：</p>
+  <pre><code>{{ base }}/api/v1</code></pre>
+  <ul>
+    <li>請求與回應都是 <b>JSON (UTF-8)</b>，POST 請帶 <code>Content-Type: application/json</code></li>
+    <li>金額一律是<b>新台幣整數</b>（元）</li>
+    <li>時間是 <b>UTC ISO 8601</b>，例如 <code>2026-12-22T08:15:03Z</code></li>
+    <li>帳單以團隊為單位：一把 API 金鑰只能存取它所屬團隊的帳單</li>
+    <li>付款人一律透過帳單的 <code>pay_url</code> 付款，付款方式與手續費依團隊設定</li>
+  </ul>
+</section>
+
+<section id="auth">
+  <h2>驗證</h2>
+  <p>團隊擁有者在 <b>團隊 → API</b> 產生金鑰（格式 <code>phk_…</code>）。每個請求都要帶：</p>
+  <pre><code>Authorization: Bearer phk_xxxxxxxxxxxxxxxxxxxxxxxx</code></pre>
+  <div class="callout">金鑰等同團隊的建立 / 取消帳單權限，只能放在你的伺服器端，不要放進網頁前端或 App。外洩時到 API 頁「重新產生」，舊金鑰立即失效。</div>
+</section>
+
+<section id="errors">
+  <h2>錯誤</h2>
+  <p>失敗時回傳 4xx / 5xx 與以下格式：</p>
+<pre><code>{
+  "error": {
+    "code": "invalid_request",
+    "message": "amount：Input should be greater than or equal to 1",
+    "param": "amount"
+  }
+}</code></pre>
+  <table>
+    <thead><tr><th>HTTP</th><th>code</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td>401</td><td><code>unauthorized</code></td><td>缺少金鑰、金鑰無效或已撤銷</td></tr>
+      <tr><td>404</td><td><code>not_found</code></td><td>找不到帳單（或不屬於此團隊）</td></tr>
+      <tr><td>409</td><td><code>order_id_exists</code></td><td>此 <code>order_id</code> 已建立過帳單；回應會附 <code>bill_id</code></td></tr>
+      <tr><td>409</td><td><code>bill_paid</code></td><td>已付款帳單不可取消</td></tr>
+      <tr><td>422</td><td><code>invalid_request</code></td><td>參數錯誤，<code>param</code> 指出是哪個欄位</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="flow">
+  <h2>建議串接流程</h2>
+  <ol>
+    <li>你的系統建立訂單後呼叫 <a href="#create"><code>POST /bills</code></a>，帶入你的 <code>order_id</code></li>
+    <li>把回應的 <code>pay_url</code> 給付款人（導向、按鈕或傳訊息）</li>
+    <li>付款完成時平台 POST <a href="#events"><code>bill.paid</code></a> 到你的通知網址；<a href="#verify">驗證簽章</a>後回 <code>200</code></li>
+    <li>以 <code>data.bill.order_id</code> 找到你的訂單並出貨；建議同一事件只處理一次（<a href="#retries">去重</a>）</li>
+    <li>沒收到通知時，可用 <a href="#retrieve"><code>GET /bills/{id}?refresh=true</code></a> 主動查詢</li>
+  </ol>
+</section>
+
+<section id="bill-object">
+  <h2>帳單物件</h2>
+  <table>
+    <thead><tr><th>欄位</th><th>型別</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>id</code></td><td>string</td><td>帳單 ID，查詢 / 取消時使用</td></tr>
+      <tr><td><code>order_id</code></td><td>string | null</td><td>你帶入的訂單編號（團隊內唯一）</td></tr>
+      <tr><td><code>product_name</code></td><td>string</td><td>商品名稱；統一金流顯示為 <code>團隊名稱-商品名稱</code></td></tr>
+      <tr><td><code>amount</code></td><td>integer</td><td>帳單金額（不含手續費）</td></tr>
+      <tr><td><code>currency</code></td><td>string</td><td>固定 <code>TWD</code></td></tr>
+      <tr><td><code>status</code></td><td>string</td><td>見下方狀態表</td></tr>
+      <tr><td><code>note</code></td><td>string</td><td>備註，付款頁可見</td></tr>
+      <tr><td><code>metadata</code></td><td>object</td><td>你帶入的自訂資料，原樣回傳</td></tr>
+      <tr><td><code>pay_url</code></td><td>string</td><td>免登入付款頁</td></tr>
+      <tr><td><code>source</code></td><td>string</td><td><code>api</code> 或 <code>web</code>（從後台建立）</td></tr>
+      <tr><td><code>paid_at</code></td><td>string | null</td><td>付款完成時間</td></tr>
+      <tr><td><code>created_at</code></td><td>string</td><td>建立時間</td></tr>
+      <tr><td><code>payments</code></td><td>array</td><td>付款嘗試，新的在前。付款人每次選擇付款方式就會建立一筆</td></tr>
+    </tbody>
+  </table>
+  <h3>帳單狀態 <code>status</code></h3>
+  <table>
+    <thead><tr><th>值</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>unpaid</code></td><td>未付款</td></tr>
+      <tr><td><code>issued</code></td><td>待繳費：已取得 ATM 帳號 / 超商代碼 / USDT 報價，等待付款人繳費；代碼逾期後退回 <code>unpaid</code></td></tr>
+      <tr><td><code>paid</code></td><td>已付款，且實收金額與應付金額一致</td></tr>
+      <tr><td><code>cancelled</code></td><td>已取消</td></tr>
+    </tbody>
+  </table>
+  <h3>付款嘗試 <code>payments[]</code></h3>
+  <table>
+    <thead><tr><th>欄位</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>trade_no</code></td><td>平台訂單編號（送給統一金流的 MerTradeNo）</td></tr>
+      <tr><td><code>method</code></td><td>{% for k in methods %}<code>{{ k }}</code>{{ '、' if not loop.last }}{% endfor %}</td></tr>
+      <tr><td><code>method_label</code></td><td>付款方式顯示名稱</td></tr>
+      <tr><td><code>status</code></td><td><code>created</code> 已建立、<code>issued</code> 待繳費、<code>pending</code> 處理中、<code>paid</code> 已付款、<code>failed</code> 失敗、<code>cancelled</code> 取消、<code>expired</code> 逾期、<code>mismatch</code> 金額不符</td></tr>
+      <tr><td><code>fee</code> / <code>total</code></td><td>手續費 / 付款人實付（= <code>amount</code> + <code>fee</code>）</td></tr>
+      <tr><td><code>payuni_trade_no</code></td><td>統一金流 UNi 序號</td></tr>
+      <tr><td><code>pay_code</code></td><td>ATM / 超商：<code>pay_no</code>、<code>bank_type</code>、<code>store</code>、<code>expire_date</code>（台灣時間）</td></tr>
+      <tr><td><code>usdt</code></td><td>USDT：<code>chain</code>、<code>address</code>、<code>amount</code>、<code>rate</code>、<code>expire_date</code>、<code>tx_id</code></td></tr>
+    </tbody>
+  </table>
+<pre><code>{
+  "id": "Yk3p0b2Qe9xVZr1c",
+  "order_id": "ORD-20261222-001",
+  "product_name": "年度會員費",
+  "amount": 1000,
+  "currency": "TWD",
+  "status": "paid",
+  "note": "",
+  "metadata": { "user_id": "u_123" },
+  "pay_url": "{{ base }}/pay/Yk3p0b2Qe9xVZr1c",
+  "source": "api",
+  "paid_at": "2026-12-22T08:15:03Z",
+  "created_at": "2026-12-22T08:00:00Z",
+  "payments": [
+    {
+      "trade_no": "B12T6767c1a2f3e1",
+      "method": "atm",
+      "method_label": "ATM 轉帳",
+      "status": "paid",
+      "fee": 15,
+      "total": 1015,
+      "payuni_trade_no": "1734855301234567",
+      "message": null,
+      "created_at": "2026-12-22T08:01:10Z",
+      "updated_at": "2026-12-22T08:15:03Z",
+      "pay_code": { "pay_no": "99887766554433", "bank_type": "822", "store": null, "expire_date": "2026-12-25 23:59:59" }
+    }
+  ]
+}</code></pre>
+</section>
+
+<section id="create">
+  <h2>建立帳單</h2>
+  <div class="endpoint"><span class="verb post">POST</span>/api/v1/bills</div>
+  <table>
+    <thead><tr><th>參數</th><th>型別</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>product_name</code><span class="req">必填</span></td><td>string</td><td>1–200 字</td></tr>
+      <tr><td><code>amount</code><span class="req">必填</span></td><td>integer</td><td>1 – 2,000,000</td></tr>
+      <tr><td><code>order_id</code></td><td>string</td><td>你的訂單編號，1–64 字元英數字與 <code>_ - . :</code>，團隊內唯一。重複送出會回 <code>409 order_id_exists</code> 與既有的 <code>bill_id</code>，可用來避免網路重試時重複建立</td></tr>
+      <tr><td><code>note</code></td><td>string</td><td>備註，最多 1000 字，付款頁可見</td></tr>
+      <tr><td><code>notify_url</code></td><td>string</td><td>此帳單的通知網址（https），覆寫團隊預設</td></tr>
+      <tr><td><code>metadata</code></td><td>object</td><td>自訂資料，最多 20 個鍵；值限字串 / 數字 / 布林 / null</td></tr>
+    </tbody>
+  </table>
+<pre><code>curl -X POST {{ base }}/api/v1/bills \
+  -H "Authorization: Bearer $HUB_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "product_name": "年度會員費",
+    "amount": 1000,
+    "order_id": "ORD-20261222-001",
+    "metadata": { "user_id": "u_123" }
+  }'</code></pre>
+  <p>成功回 <code>201</code> 與<a href="#bill-object">帳單物件</a>（<code>status</code> 為 <code>unpaid</code>、<code>payments</code> 為空）。</p>
+</section>
+
+<section id="retrieve">
+  <h2>查詢帳單</h2>
+  <div class="endpoint"><span class="verb get">GET</span>/api/v1/bills/{id}</div>
+  <table>
+    <thead><tr><th>參數</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>refresh</code></td><td><code>true</code> = 回傳前先向統一金流 / OKX 查詢最新交易狀態（每張帳單 10 秒最多一次）。未帶時回傳平台目前記錄的狀態</td></tr>
+    </tbody>
+  </table>
+<pre><code>curl {{ base }}/api/v1/bills/Yk3p0b2Qe9xVZr1c?refresh=true \
+  -H "Authorization: Bearer $HUB_API_KEY"</code></pre>
+</section>
+
+<section id="list">
+  <h2>列出帳單</h2>
+  <div class="endpoint"><span class="verb get">GET</span>/api/v1/bills</div>
+  <table>
+    <thead><tr><th>參數</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>status</code></td><td>篩選 <code>unpaid</code> / <code>issued</code> / <code>paid</code> / <code>cancelled</code></td></tr>
+      <tr><td><code>order_id</code></td><td>以你的訂單編號查詢</td></tr>
+      <tr><td><code>limit</code></td><td>1–100，預設 20</td></tr>
+      <tr><td><code>offset</code></td><td>略過筆數，預設 0</td></tr>
+    </tbody>
+  </table>
+<pre><code>curl "{{ base }}/api/v1/bills?order_id=ORD-20261222-001" \
+  -H "Authorization: Bearer $HUB_API_KEY"
+
+{ "data": [ { "id": "Yk3p0b2Qe9xVZr1c", ... } ], "has_more": false }</code></pre>
+  <p>依建立時間新到舊排序。</p>
+</section>
+
+<section id="cancel">
+  <h2>取消帳單</h2>
+  <div class="endpoint"><span class="verb post">POST</span>/api/v1/bills/{id}/cancel</div>
+  <p>取消後付款頁不能再付款，並送出 <code>bill.cancelled</code>。已取消的帳單再次取消會直接回傳帳單；已付款回 <code>409 bill_paid</code>。</p>
+  <div class="callout">付款人已取得的 ATM 帳號 / 超商代碼無法撤回。取消後若仍收到款項，帳單會改為 <code>paid</code> 並送出 <code>bill.anomaly</code>（<code>anomaly: "after_cancel"</code>），請人工確認是否退款。</div>
+<pre><code>curl -X POST {{ base }}/api/v1/bills/Yk3p0b2Qe9xVZr1c/cancel \
+  -H "Authorization: Bearer $HUB_API_KEY"</code></pre>
+</section>
+
+<section id="webhook">
+  <h2>接收通知</h2>
+  <p>在 <b>團隊 → API</b> 設定通知網址（或建立帳單時帶 <code>notify_url</code>），帳單狀態改變時平台會 <code>POST</code> JSON 過去。後台建立的帳單也會通知。</p>
+  <h3>Header</h3>
+  <table>
+    <thead><tr><th>Header</th><th>說明</th></tr></thead>
+    <tbody>
+      <tr><td><code>{{ ev_header }}</code></td><td>事件類型，例如 <code>bill.paid</code></td></tr>
+      <tr><td><code>{{ id_header }}</code></td><td>事件 ID（<code>evt_…</code>），與內文的 <code>id</code> 相同；重試時不變</td></tr>
+      <tr><td><code>{{ ts_header }}</code></td><td>送出時間（Unix 秒）</td></tr>
+      <tr><td><code>{{ sig_header }}</code></td><td><code>sha256=</code> + HMAC-SHA256(簽章密鑰, <code>{timestamp}.{原始 body}</code>) 的十六進位小寫</td></tr>
+    </tbody>
+  </table>
+  <h3>內文</h3>
+<pre><code>{
+  "id": "evt_5f2c1b8e9a0d4c3b2a1f0e9d",
+  "type": "bill.paid",
+  "created_at": "2026-12-22T08:15:03Z",
+  "data": {
+    "trade_no": "B12T6767c1a2f3e1",
+    "bill": { "id": "Yk3p0b2Qe9xVZr1c", "order_id": "ORD-20261222-001", "status": "paid", "amount": 1000, ... }
+  }
+}</code></pre>
+  <p><code>data.bill</code> 是事件當下完整的<a href="#bill-object">帳單物件</a>；<code>data.trade_no</code> 是觸發此事件的那筆付款（對應 <code>payments[].trade_no</code>）。</p>
+  <p>請在 <b>10 秒內</b>回應 <b>2xx</b>，其他回應或逾時都會重試。耗時的處理（出貨、寄信）請先回應再非同步執行。</p>
+</section>
+
+<section id="events">
+  <h2>事件類型</h2>
+  <table>
+    <thead><tr><th>type</th><th>何時送出</th></tr></thead>
+    <tbody>
+      {% for k, v in events.items() %}<tr><td><code>{{ k }}</code></td><td>{{ v }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <ul>
+    <li><code>bill.anomaly</code> 的 <code>data.anomaly</code> 為 <code>duplicate</code>（帳單已被其它交易付清，又收到一筆）或 <code>after_cancel</code>（取消後收到付款）</li>
+    <li>信用卡等即時付款通常直接收到 <code>bill.paid</code>，不會有 <code>bill.issued</code></li>
+    <li><code>ping</code> 的 <code>data</code> 只有 <code>team</code> 與 <code>message</code>，沒有 <code>bill</code></li>
+    <li>未來可能新增事件類型，遇到不認得的 <code>type</code> 請直接回 <code>200</code></li>
+  </ul>
+</section>
+
+<section id="verify">
+  <h2>驗證簽章</h2>
+  <p>任何人都能 POST 到你的網址，所以<b>一定要驗證簽章</b>再相信內容：</p>
+  <ol>
+    <li>取得<b>原始 request body</b>（不要先 parse 再 stringify，順序或空白一變簽章就對不上）</li>
+    <li>檢查 <code>{{ ts_header }}</code> 與現在時間相差不超過 5 分鐘，防止重放</li>
+    <li>計算 <code>"sha256=" + hex(HMAC_SHA256(簽章密鑰, timestamp + "." + body))</code></li>
+    <li>用<b>固定時間比較</b>（<code>hmac.compare_digest</code>、<code>crypto.timingSafeEqual</code>、<code>hash_equals</code>）比對 <code>{{ sig_header }}</code></li>
+  </ol>
+  <p>簽章密鑰（<code>whsec_…</code>）在 <b>團隊 → API</b>，所有該團隊的通知（含 <code>notify_url</code> 覆寫的）都用同一把。</p>
+
+  <div class="code-tabs" data-tabs="verify"><button class="on" data-t="py">Python</button><button data-t="node">Node.js</button><button data-t="php">PHP</button></div>
+<pre data-pane="py"><code>import hashlib, hmac, json, os, time
+from flask import Flask, abort, request
+
+app = Flask(__name__)
+SECRET = os.environ["HUB_WEBHOOK_SECRET"]  # whsec_...
+
+def verify(raw: bytes, timestamp: str, signature: str) -&gt; bool:
+    if not timestamp.isdigit() or abs(time.time() - int(timestamp)) &gt; 300:
+        return False
+    mac = hmac.new(SECRET.encode(), timestamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest("sha256=" + mac, signature)
+
+@app.post("/payuni-hub/webhook")
+def webhook():
+    raw = request.get_data()  # 原始 bytes
+    if not verify(raw, request.headers.get("{{ ts_header }}", ""), request.headers.get("{{ sig_header }}", "")):
+        abort(400)
+    event = json.loads(raw)
+    if already_processed(event["id"]):  # 以事件 ID 去重
+        return "", 200
+    if event["type"] == "bill.paid":
+        bill = event["data"]["bill"]
+        mark_order_paid(bill["order_id"], bill["amount"])
+    return "", 200</code></pre>
+<pre data-pane="node" hidden><code>const crypto = require("crypto");
+const express = require("express");
+const app = express();
+const SECRET = process.env.HUB_WEBHOOK_SECRET; // whsec_...
+
+// 必須用 raw body，不能先經過 express.json()
+app.post("/payuni-hub/webhook", express.raw({ type: "application/json" }), (req, res) =&gt; {
+  const ts = req.get("{{ ts_header }}") || "";
+  const sig = req.get("{{ sig_header }}") || "";
+  if (!/^\d+$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) &gt; 300) return res.sendStatus(400);
+
+  const expected = "sha256=" + crypto.createHmac("sha256", SECRET)
+    .update(ts + ".").update(req.body).digest("hex");
+  const a = Buffer.from(expected), b = Buffer.from(sig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.sendStatus(400);
+
+  const event = JSON.parse(req.body.toString("utf8"));
+  if (event.type === "bill.paid") {
+    const bill = event.data.bill;
+    // 以 event.id 去重後，用 bill.order_id 找到訂單並出貨
+  }
+  res.sendStatus(200);
+});</code></pre>
+<pre data-pane="php" hidden><code>&lt;?php
+$secret = getenv('HUB_WEBHOOK_SECRET'); // whsec_...
+$raw = file_get_contents('php://input');
+$ts  = $_SERVER['HTTP_X_HUB_TIMESTAMP'] ?? '';
+$sig = $_SERVER['HTTP_X_HUB_SIGNATURE'] ?? '';
+
+$expected = 'sha256=' . hash_hmac('sha256', $ts . '.' . $raw, $secret);
+if (!ctype_digit($ts) || abs(time() - (int)$ts) &gt; 300 || !hash_equals($expected, $sig)) {
+    http_response_code(400);
+    exit;
+}
+
+$event = json_decode($raw, true);
+if ($event['type'] === 'bill.paid') {
+    $bill = $event['data']['bill'];
+    // 以 $event['id'] 去重後，用 $bill['order_id'] 找到訂單並出貨
+}
+http_response_code(200);</code></pre>
+
+  <h3>手動測試</h3>
+  <p>在 <b>團隊 → API</b> 按「傳送測試通知」會送出 <code>ping</code>；「最近通知」會顯示你的伺服器回應的 HTTP 狀態碼。</p>
+</section>
+
+<section id="retries">
+  <h2>重試與去重</h2>
+  <ul>
+    <li>非 2xx、逾時或連線失敗時，依序在 {% for s in retry %}{{ (s // 60) ~ ' 分' if s >= 60 else s ~ ' 秒' }}{{ '、' if not loop.last }}{% endfor %}後重試，共 {{ retry|length + 1 }} 次；全部失敗會記在團隊紀錄（API 通知失敗）</li>
+    <li>每次重試會用新的 <code>{{ ts_header }}</code> 重新簽章，但 <code>{{ id_header }}</code> 與內文不變</li>
+    <li>同一事件可能送達不只一次，請以事件 <code>id</code> 去重</li>
+    <li>不保證事件順序；以 <code>data.bill.status</code> 為準，或收到通知後呼叫 <a href="#retrieve">查詢帳單</a> 取得最新狀態</li>
+    <li>可在「最近通知」對失敗的事件按「重送」</li>
+    <li>通知網址須為 https 公開網址，不接受內網 / 本機位址；不會跟隨轉址</li>
+  </ul>
+</section>
+</div>
+</div>
+<script>
+document.querySelectorAll('[data-tabs]').forEach(tabs => {
+  const panes = [...tabs.parentElement.querySelectorAll('pre[data-pane]')];
+  tabs.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+    tabs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    panes.forEach(p => p.hidden = p.dataset.pane !== b.dataset.t);
+  }));
+});
+</script>
+{% endblock %}

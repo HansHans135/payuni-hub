@@ -17,6 +17,8 @@
       <a class="nav {{ 'on' if nav == 'usdt' }}" href="/admin/usdt"><span class="dot"></span>USDT 收款</a>
       <a class="nav {{ 'on' if nav == 'logs' }}" href="/admin/logs"><span class="dot"></span>平台紀錄</a>
     {% endif %}
+    <div class="side-label">開發者</div>
+    <a class="nav {{ 'on' if nav == 'docs' }}" href="/docs/api"><span class="dot"></span>API 文件</a>
     </nav>
     <div class="side-foot">
       <img class="avatar" src="{{ user.avatar_url }}" alt="">

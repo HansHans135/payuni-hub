@@ -69,6 +69,13 @@ class Team(Base):
     # {"atm": {"enabled": true, "fee_type": "fixed"|"percent", "fee_value": 10}, ...}
     methods: Mapped[dict] = mapped_column(JSON, default=dict)
     inst_periods: Mapped[str] = mapped_column(String(40), default="3,6,12")
+    # 對外 API：金鑰只存 SHA-256，明文只在產生當下顯示一次
+    api_key_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    api_key_prefix: Mapped[str] = mapped_column(String(16), default="")
+    api_key_created_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 帳單狀態通知 (HTTP POST JSON，HMAC-SHA256 簽章)
+    api_webhook_url: Mapped[str] = mapped_column(String(300), default="")
+    api_webhook_secret: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
     members: Mapped[list["TeamMember"]] = relationship(back_populates="team", cascade="all, delete-orphan")
@@ -101,6 +108,10 @@ class Bill(Base):
     amount: Mapped[int] = mapped_column(Integer)
     note: Mapped[str] = mapped_column(Text, default="")
     webhook_url: Mapped[str] = mapped_column(String(300), default="")  # 個別覆寫，空 = 使用團隊預設
+    source: Mapped[str] = mapped_column(String(8), default="web")  # web | api
+    order_id: Mapped[str] = mapped_column(String(64), default="", index=True)  # 串接方自己的訂單編號 (團隊內唯一)
+    notify_url: Mapped[str] = mapped_column(String(300), default="")  # API 狀態通知，個別覆寫，空 = 團隊預設
+    extra: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # API metadata，原樣回傳
     status: Mapped[str] = mapped_column(String(16), default="unpaid")  # unpaid | issued | paid | cancelled
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
@@ -163,6 +174,26 @@ class OkxDeposit(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
     payment: Mapped["Payment | None"] = relationship()
+
+
+class WebhookDelivery(Base):
+    """API 狀態通知的送出紀錄。"""
+    __tablename__ = "webhook_deliveries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    bill_id: Mapped[int | None] = mapped_column(ForeignKey("bills.id", ondelete="SET NULL"), nullable=True)
+    event: Mapped[str] = mapped_column(String(40))
+    url: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending | ok | failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    response_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+    bill: Mapped["Bill | None"] = relationship()
 
 
 class AuditLog(Base):

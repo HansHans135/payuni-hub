@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>{% include "_head.html" %}<title>{% block title %}{% endblock %} · {{ site_name }}</title></head>
+<body>
+<main class="main public-main">
+  <div class="topbar"><a class="brand" href="/" style="padding:0"><span class="mark">P</span>{{ site_name }}</a><span class="sep muted">/</span><div class="crumb">{% block crumb %}{% endblock %}</div><div class="grow"></div>{% block actions %}{% endblock %}<a class="btn sm" href="/login">登入</a></div>
+  <div class="content">{% block content %}{% endblock %}</div>
+</main>
+</body></html>

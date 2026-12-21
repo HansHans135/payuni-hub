@@ -138,8 +138,9 @@ def cancel_bill(request: Request, team_id: int, bill_id: int, db: Session = Depe
         raise HTTPException(404)
     if bill.status == "paid":
         return back(f"/teams/{team.id}/bills/{bill.id}", err="已付款帳單不可取消")
-    bill.status = "cancelled"
-    db.commit()
+    if bill.status == "cancelled":
+        return back(f"/teams/{team.id}/bills/{bill.id}", msg="帳單已取消")
+    services.cancel_bill(db, bill)
     audit(db, "bill_cancel", f"取消帳單「{bill.product_name}」", request=request, actor=user, team=team,
           meta={"bill_id": bill.id})
     return back(f"/teams/{team.id}/bills/{bill.id}", msg="帳單已取消")

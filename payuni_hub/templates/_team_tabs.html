@@ -1,5 +1,6 @@
 <div class="tabs">
   <a class="{{ 'on' if tab == 'bills' }}" href="/teams/{{ team.id }}">帳單</a>
   <a class="{{ 'on' if tab == 'logs' }}" href="/teams/{{ team.id }}/logs">紀錄</a>
-  {% if role == 'owner' %}<a class="{{ 'on' if tab == 'settings' }}" href="/teams/{{ team.id }}/settings">設定</a>{% endif %}
+  {% if role == 'owner' %}<a class="{{ 'on' if tab == 'settings' }}" href="/teams/{{ team.id }}/settings">設定</a>
+  <a class="{{ 'on' if tab == 'api' }}" href="/teams/{{ team.id }}/api">API</a>{% endif %}
 </div>

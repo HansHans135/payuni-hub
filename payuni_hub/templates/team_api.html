@@ -1,0 +1,73 @@
+{% extends "base.html" %}{% block title %}API · {{ team.name }}{% endblock %}
+{% block crumb %}<a href="/">團隊</a><span class="sep">/</span><a href="/teams/{{ team.id }}">{{ team.name }}</a><span class="sep">/</span><b>API</b>{% endblock %}
+{% block actions %}<a class="btn sm" href="/docs/api">API 文件</a>{% endblock %}
+{% block content %}
+{% set tab = "api" %}{% include "_team_tabs.html" %}
+<div class="page-head"><div><h1>API 串接</h1><p>用 API 建立、查詢、取消帳單，並在帳單狀態改變時收到簽章通知</p></div></div>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>API 金鑰</h2><p>放在 <code>Authorization: Bearer &lt;金鑰&gt;</code>。只存雜湊值，明文只在產生當下顯示一次</p></div></div>
+  <div class="panel-body">
+    {% if new_key %}
+      <div class="flash" style="margin-bottom:14px">這是唯一一次顯示完整金鑰，請立即複製並存放在伺服器端（不要放在前端或 App）。</div>
+      <div class="copy" style="margin-bottom:14px"><input id="newkey" type="text" value="{{ new_key }}" readonly><button type="button" class="btn sm" data-copy="newkey">複製</button></div>
+    {% endif %}
+    {% if team.api_key_hash %}
+      <dl class="kv" style="margin-bottom:16px">
+        <dt>目前金鑰</dt><dd><code>{{ team.api_key_prefix }}…</code></dd>
+        <dt>產生時間</dt><dd class="mono">{{ team.api_key_created_at|dt }}</dd>
+      </dl>
+      <div class="inline">
+        <form method="post" action="/teams/{{ team.id }}/api/key" onsubmit="return confirm('重新產生後舊金鑰立即失效，確定？')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">重新產生</button></form>
+        <form method="post" action="/teams/{{ team.id }}/api/key" onsubmit="return confirm('撤銷後所有 API 呼叫都會被拒絕，確定？')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="revoke"><button class="btn sm danger">撤銷</button></form>
+      </div>
+    {% else %}
+      <form method="post" action="/teams/{{ team.id }}/api/key"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">產生 API 金鑰</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>狀態通知 (Webhook)</h2><p>帳單取號、付款、取消、異常入帳時，以 POST JSON 送到此網址，並附 HMAC-SHA256 簽章。建立帳單時可用 <code>notify_url</code> 個別覆寫</p></div></div>
+  <form class="panel-body" method="post" action="/teams/{{ team.id }}/api/webhook">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label>通知網址</label>
+      <div class="inline"><input type="url" name="url" value="{{ team.api_webhook_url }}" placeholder="https://your-server.example.com/payuni-hub/webhook" pattern="https://.*"><button class="btn primary">儲存</button></div>
+      <div class="hint">僅限 https，且必須是公開網路位址。回應 2xx 視為成功，否則會自動重試</div></div>
+  </form>
+  {% if team.api_webhook_secret %}
+  <div class="panel-body" style="border-top:1px solid var(--line)">
+    <div class="field"><label>簽章密鑰 (Signing Secret)</label>
+      <div class="copy"><input id="whsec" type="password" value="{{ team.api_webhook_secret }}" readonly onfocus="this.type='text'" onblur="this.type='password'"><button type="button" class="btn sm" data-copy="whsec">複製</button></div>
+      <div class="hint">用來驗證 <code>X-Hub-Signature</code>，請只存在接收端伺服器</div></div>
+    <div class="inline">
+      <form method="post" action="/teams/{{ team.id }}/api/webhook/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm" {{ 'disabled' if not team.api_webhook_url }}>傳送測試通知</button></form>
+      <form method="post" action="/teams/{{ team.id }}/api/webhook/secret" onsubmit="return confirm('更新後舊密鑰簽的通知會驗證失敗，確定？')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm ghost danger">重新產生密鑰</button></form>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <div class="panel-head"><div><h2>最近通知</h2><p>最近 20 筆。失敗會在 10 秒、1 分、5 分、30 分後重試</p></div></div>
+  {% if deliveries %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>事件</th><th>帳單</th><th>結果</th><th class="num">次數</th><th>事件 ID</th><th>時間</th><th></th></tr></thead>
+    <tbody>
+    {% for d in deliveries %}
+      <tr>
+        <td class="mono nw">{{ d.event }}</td>
+        <td class="nw">{% if d.bill %}<a href="/teams/{{ team.id }}/bills/{{ d.bill.id }}">{{ d.bill.product_name }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="cell-status"><span class="pill {{ {'ok': 'paid', 'failed': 'failed'}.get(d.status, 'pending') }}">{{ {'ok': '成功', 'failed': '失敗'}.get(d.status, '重試中') }}</span>
+          {% if d.status != 'ok' and (d.response_code or d.error) %}<span class="cell-msg">{{ d.error or ('HTTP ' ~ d.response_code) }}</span>{% endif %}</td>
+        <td class="num">{{ d.attempts }}</td>
+        <td class="mono dim" title="{{ d.event_id }}">{{ d.event_id|short_id }}</td>
+        <td class="mono muted">{{ d.updated_at|dt }}</td>
+        <td class="num">{% if d.status != 'pending' %}<form method="post" action="/teams/{{ team.id }}/api/deliveries/{{ d.id }}/retry"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm ghost">重送</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">還沒有送出任何通知</div>{% endif %}
+</div>
+{% endblock %}

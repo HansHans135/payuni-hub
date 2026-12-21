@@ -170,12 +170,16 @@ def transition(db: Session, pay: Payment, prev_status: str, new_status: str, act
         bill.status = "issued"
     db.commit()
 
+    from . import apihooks
     if anomaly:
         notify_discord(db, bill, pay, anomaly)
+        apihooks.notify(db, bill, "bill.anomaly", {"anomaly": anomaly, "trade_no": pay.mer_trade_no})
     elif just_paid:
         notify_discord(db, bill, pay, "paid")
+        apihooks.notify(db, bill, "bill.paid", {"trade_no": pay.mer_trade_no})
     elif new_status == "issued" and prev_status != "issued":
         notify_discord(db, bill, pay, "issued")
+        apihooks.notify(db, bill, "bill.issued", {"trade_no": pay.mer_trade_no})
     return pay
 
 
@@ -240,6 +244,14 @@ def expire_stale(db: Session, bill: Bill) -> bool:
             bill.status = "unpaid"
         db.commit()
     return changed
+
+
+def cancel_bill(db: Session, bill: Bill) -> None:
+    """取消帳單並送出 API 通知。呼叫前需確認帳單未付款。"""
+    from . import apihooks
+    bill.status = "cancelled"
+    db.commit()
+    apihooks.notify(db, bill, "bill.cancelled")
 
 
 # ── Discord Webhook ────────────────────────────────────────
